@@ -8,14 +8,15 @@
 //   - with autopilot "resume", the session continues in place at the reset while its terminal is open
 // statusline.js makes every CCRig decision; this module draws, routes events and runs commands. The
 // npm install and the mod share one renderer, one guardian and one config file
-// (~/.ccrig/statusline.config.json). Interactive sessions draw; a claude -p or SDK run only hooks.
+// (~/.ccrig/statusline.config.json, or the one beside a wired standalone copy). Interactive sessions
+// draw; a claude -p or SDK run only hooks.
 import type { EngineInterface, Register, RenderInput } from 'claude-code'
 
 import type { Span, Seg, Usage, RateLimit, ModState } from './lib'
 import {
   CHANGES_BAR, COLOR, HELP, USAGE_PLANS, alertFor, alertKey, ansiToSpans, classicResult, cliArgs, configFrom,
   crossings, detectWiring, fmtReset, liveLimits, nativeSegments, nodeFromSettings, packLines,
-  parseLook, parseRigOutput, plainText, resumeCommand, splitArgs, statusInput, summaryLine, usageSeg, useClock, useDateParts,
+  parseLook, parseRigOutput, plainText, resumeCommand, splitArgs, isCcrigScript, standaloneConfig, statusInput, summaryLine, usageSeg, useClock, useDateParts,
   windowLabel, withFable, xterm256,
 } from './lib'
 
@@ -44,6 +45,8 @@ const sessionName = ''
 let usage: Usage | null = null
 let wiring: { statusLine: boolean; hooks: string[] } = { statusLine: false, hooks: [] }
 let settingsNode: string | null = null
+// the config beside a wired standalone or git copy of statusline.js; null: ~/.ccrig, as for npm
+let modConfig: string | null = null
 
 // CCRig's decisions: from the last render's `state`, else from the config file
 let rigState: ModState | null = null
@@ -141,7 +144,7 @@ async function runCcrig($: EngineInterface, args: string[], init: { stdin?: stri
   let last: unknown
   for (const bin of tries) {
     try {
-      const out = await $.process.run([bin, $.plugin.root + '/statusline.js', ...args], init)
+      const out = await $.process.run([bin, $.plugin.root + '/statusline.js', ...args], withModConfig(init))
       nodeBin = bin
       return out
     } catch (err) {
@@ -153,11 +156,21 @@ async function runCcrig($: EngineInterface, args: string[], init: { stdin?: stri
   throw last
 }
 
+// statusline.js reads and writes the config the wired status line reads, so /ccrig mode, the toasts
+// and the band follow the same settings as the bar
+function withModConfig<T extends { env?: Record<string, string> }>(init: T): T {
+  return modConfig ? { ...init, env: { ...init.env, CCRIG_MOD_CONFIG: modConfig } } : init
+}
+
+async function homeDir($: EngineInterface): Promise<string> {
+  return (await $.env.get('USERPROFILE')) || (await $.env.get('HOME')) || ''
+}
+
 async function loadConfig($: EngineInterface) {
-  const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME')) || ''
+  const home = await homeDir($)
   let text = ''
-  if (home) {
-    const file = home.replace(/[\\/]+$/, '') + '/.ccrig/statusline.config.json'
+  const file = modConfig ?? (home ? home.replace(/[\\/]+$/, '') + '/.ccrig/statusline.config.json' : '')
+  if (file) {
     try {
       if (await $.fs.exists(file)) text = await $.fs.read(file)
     } catch {
@@ -173,12 +186,22 @@ async function learnSession($: EngineInterface) {
   try { projectDir = await $.session.root() } catch {}
   try { model = await $.session.model() } catch {}
   try { version = (await $.session.version()).version } catch {}
+  let read: unknown = null
   try {
     const settings = await $.settings.read()
+    read = settings
     wiring = detectWiring(settings)
     settingsNode = nodeFromSettings(settings)
     effort = typeof settings?.effortLevel === 'string' ? settings.effortLevel : ''
   } catch {}
+  try {
+    // a wired standalone copy keeps its config beside it; only while that script is still there and is
+    // CCRig's, so a stale settings.json or another tool's statusline.js never gets a config written beside it
+    const beside = read ? standaloneConfig(read, await homeDir($)) : null
+    modConfig = beside && (await $.fs.exists(beside.script)) && isCcrigScript(await $.fs.read(beside.script)) ? beside.config : null
+  } catch {
+    modConfig = null
+  }
   try {
     const u = await $.session.usage()
     usage = { context: u.context, rateLimits: u.rateLimits, cost: u.cost }
@@ -481,6 +504,8 @@ export const register: Register = (on, options = {}) => {
       // a new session id: the old one's resume timer and drawing no longer apply
       cancelResume()
       await learnSession($)
+      // the wiring may have changed since the session started (ccrig init from another install)
+      await loadConfig($)
       noteHookInput(e)
       if (draws) {
         void refreshRig($)

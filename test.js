@@ -3432,6 +3432,45 @@ test('mod host: config lives in ~/.ccrig like npm, since /plugin replaces the pl
   assert.ok(!fs.existsSync(path.join(sb.dir, 'statusline.config.json')), 'nothing written next to the script');
 });
 
+test('mod host: CCRIG_MOD_CONFIG reads and writes the config beside a wired standalone copy (#65)', () => {
+  const sb = sandbox();
+  const standalone = path.join(sb.dir, 'standalone');
+  fs.mkdirSync(standalone);
+  scriptCopy(standalone, { resetStyle: 'relative', style: 'classic' });
+  const cfgFile = path.join(standalone, 'statusline.config.json');
+  const env = { CLAUDE_CONFIG_DIR: sb.cfg, HOME: sb.home, CCRIG_HOST: 'mod', CCRIG_MOD_CONFIG: cfgFile };
+  const look = run(['--mod-look'], { env: { ...env, CCRIG_PURE: '1' } });
+  assert.strictEqual(look.code, 0, look.out);
+  const j = JSON.parse(look.out);
+  assert.strictEqual(j.clock.style, 'relative', 'resetStyle from the standalone copy');
+  assert.strictEqual(j.clock.week, false, 'style classic from the standalone copy');
+  const r = run(['--mode', 'minimal'], { env });
+  assert.strictEqual(r.code, 0, r.out);
+  const saved = JSON.parse(fs.readFileSync(cfgFile, 'utf8'));
+  assert.strictEqual(saved.mode, 'minimal');
+  assert.strictEqual(saved.resetStyle, 'relative', 'the rest of the file is kept');
+  assert.ok(!fs.existsSync(path.join(sb.home, '.ccrig', 'statusline.config.json')), 'nothing written to ~/.ccrig');
+});
+
+test('mod host: CCRIG_MOD_CONFIG counts only as an absolute path to a statusline.config.json, and only for the mod (#65)', () => {
+  const sb = sandbox();
+  const other = path.join(sb.dir, 'other');
+  fs.mkdirSync(other);
+  fs.writeFileSync(path.join(other, 'notes.json'), JSON.stringify({ resetStyle: 'relative' }));
+  fs.writeFileSync(path.join(other, 'statusline.config.json'), JSON.stringify({ resetStyle: 'relative' }));
+  for (const bad of [path.join(other, 'notes.json'), path.join('other', 'statusline.config.json'), '']) {
+    const r = run(['--mod-look'], { env: { CLAUDE_CONFIG_DIR: sb.cfg, HOME: sb.home, CCRIG_HOST: 'mod', CCRIG_PURE: '1', CCRIG_MOD_CONFIG: bad } });
+    assert.strictEqual(r.code, 0, r.out);
+    assert.notStrictEqual(JSON.parse(r.out).clock.style, 'relative', 'ignored: ' + JSON.stringify(bad));
+  }
+  // the wired status line runs without CCRIG_HOST and keeps the file beside it, whatever the variable says
+  const script = scriptCopy(sb.dir, { mode: 'full' });
+  const r = run(['--mode', 'minimal'], { env: { CLAUDE_CONFIG_DIR: sb.cfg, HOME: sb.home, CCRIG_MOD_CONFIG: path.join(other, 'statusline.config.json') }, script });
+  assert.strictEqual(r.code, 0, r.out);
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(sb.dir, 'statusline.config.json'), 'utf8')).mode, 'minimal');
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(other, 'statusline.config.json'), 'utf8')).mode, undefined);
+});
+
 test('mod host: CCRIG_PURE renders the warning but leaves tickets and checkpoints to the wired status line', () => {
   const sb = sandbox();
   const env = { CLAUDE_CONFIG_DIR: sb.cfg, HOME: sb.home, CCRIG_HOST: 'mod', CCRIG_PURE: '1' };

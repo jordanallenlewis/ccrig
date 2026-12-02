@@ -561,6 +561,31 @@ export function nodeFromSettings(settings: unknown): string | null {
   return null
 }
 
+// The config file a wired standalone or git copy of statusline.js reads: the one beside that script (an
+// npm install reads ~/.ccrig/statusline.config.json, as the mod does by default). Null when the wired
+// script is an npm install, or when no wired command names a script path the mod can resolve: a bare
+// `ccrig`, a relative path, or one that needs the shell ($HOME). A wired CCRig status line decides alone:
+// hooks left over from another install never move the config away from the bar.
+export function standaloneConfig(settings: unknown, home: string): { script: string; config: string } | null {
+  const s = (settings && typeof settings === 'object' ? settings : {}) as SettingsShape
+  const line = typeof s.statusLine?.command === 'string' && OURS.test(s.statusLine.command) ? s.statusLine.command : ''
+  const cmds = line ? [line] : ourHookCommands(s)
+  for (const cmd of cmds) {
+    const m = /"([^"]*statusline\.js)"|(?:^|\s)([^\s"]*statusline\.js)(?=\s|$)/i.exec(cmd)
+    let script = m ? m[1] ?? m[2] ?? '' : ''
+    if (/^~[\\/]/.test(script)) script = home ? home.replace(/[\\/]+$/, '') + script.slice(1) : ''
+    if (!/^(\/|[A-Za-z]:[\\/]|\\\\)/.test(script)) continue
+    if (/[\\/]node_modules[\\/]/.test(script)) return null
+    return { script, config: script.replace(/[^\\/]+$/, 'statusline.config.json') }
+  }
+  return null
+}
+
+// another tool's status line can be named statusline.js too: only a CCRig copy reads a config beside it
+export function isCcrigScript(text: string): boolean {
+  return /\bccrig\b/i.test(text) && text.includes('statusline.config.json')
+}
+
 // The status-line JSON Claude Code would hand CCRig, built from what a mod can read. Feeding it to
 // statusline.js keeps one renderer, and its guardian, for both installs.
 export function statusInput(d: {

@@ -7,7 +7,7 @@
 
 **See your Claude plan budget while you work, and keep the thread when you hit the wall.**
 
-CCRig is a status line and usage-limit guardian for [Claude Code](https://claude.com/claude-code). It shows your 5-hour and weekly plan usage with reset times, warns before a limit, saves where you were when you reach one, and can pick the session back up at the reset on its own.
+CCRig is a status line and usage-limit guardian for [Claude Code](https://code.claude.com/docs/en/overview). It shows your 5-hour and weekly plan usage with reset times, warns before a limit, saves where you were when you reach one, and can pick the session back up at the reset on its own.
 
 ```
 ▾ ccrig ───────────────────────────────────────────────────────────────────────────────────────
@@ -70,7 +70,7 @@ Run `/reload-plugins` (or restart) and you get:
 - **The guardian, from the mod.** Checkpoints, resume tickets, keep-working and the board lamps run from the mod's hooks, so nothing is written to `settings.json`. Each hook `ccrig init` already wired is left to it, so none runs twice.
 - **Resume in place.** With `"autopilot": "resume"` and the terminal still open, the session continues on its own at the reset, in the same window, where you can watch it and answer any prompt. Close the terminal first and the detached watcher takes over as before.
 
-The band (`auto`, `always`, `alerts`, `off`), the spinner readout and the toasts are the ccrig rows in `/config`, and a change there applies at once. Everything else (segments, mode, thresholds, autopilot) lives in the same `~/.ccrig/statusline.config.json` the npm install reads, so `/ccrig mode minimal` changes both.
+The band (`auto`, `always`, `alerts`, `off`), the spinner readout and the toasts are the ccrig rows in `/config`, and a change there applies at once. Everything else (segments, mode, thresholds, autopilot) lives in the config file your installed status line reads, so `/ccrig mode minimal` changes both: `~/.ccrig/statusline.config.json` for the npm install, or the `statusline.config.json` beside a standalone copy (the curl install) that `ccrig init` wired.
 
 Both installs together never double up: `ccrig --doctor` shows whether the mod is active.
 
@@ -81,10 +81,10 @@ It needs Claude Code 2.1.287 or newer, and Node 18 or newer on your PATH for the
 **What the mod runs, reads and sends.** It is the same code as the npm install, and [SECURITY.md](SECURITY.md) is the full threat model. In short:
 
 - **Runs:** one program, Node (the node your wired CCRig status line names, else `node`), executing the `statusline.js` that ships in the same plugin folder. Never a shell, and text you type after `/ccrig` is matched against fixed commands, never passed as a flag. Resume runs only when you set `"autopilot": "resume"`.
-- **Reads:** the usage figures and session details Claude Code hands the mod (model, usage windows, working folder, session id, transcript tail for the checkpoint), your Claude Code settings only to find CCRig's own wiring, and `~/.ccrig/statusline.config.json`. It reads `HOME` or `USERPROFILE` only to find that file. It reads no API key, token or credential.
+- **Reads:** the usage figures and session details Claude Code hands the mod (model, usage windows, working folder, session id, transcript tail for the checkpoint), your Claude Code settings only to find CCRig's own wiring, and `~/.ccrig/statusline.config.json` (or the `statusline.config.json` beside a wired standalone copy). It reads `HOME` or `USERPROFILE` only to find that file. It reads no API key, token or credential.
 - **Sends:** nothing off your machine. The one network call in CCRig by default is an unauthenticated once-a-day GET to the npm registry for the latest version number (switch it off with `"updateCheck": false`); under the mod it only points you to `/plugin update`. The opt-in Fable limit adds a second one, described next.
 - **Prompts it submits:** with `"autopilot": "resume"` and the terminal open, when the usage window resets CCRig submits one resume prompt, built by its own `statusline.js` from the session checkpoint (the transcript shows CCRig sent it). Nothing else is submitted.
-- **Writes:** only under `$CLAUDE_CONFIG_DIR/guardian/`, `resume-tickets/` and `~/.ccrig/` (checkpoints, tickets, caches, `mod.json`). It writes no Claude Code settings and does not change permission modes.
+- **Writes:** only under `$CLAUDE_CONFIG_DIR/guardian/`, `resume-tickets/` and `~/.ccrig/` (checkpoints, tickets, caches, `mod.json`), plus the `statusline.config.json` beside a wired standalone copy when you change a setting with `/ccrig` there. It writes no Claude Code settings and does not change permission modes.
 - **Hooks:** it listens to session start, turn end (`Stop`), `PreCompact` and rate-limit events. It lets Claude Code's own handling run first, then runs the same guardian script `ccrig init` would wire, only for the guardian features you turned on (checkpoints, resume tickets, keep-working, board lamps). Keep-working is the one that can ask Claude to continue at a turn end; it is off unless you enable it.
 
 The band is shared, so you can build on it. A mod of your own that lists `ccrig` under `dependencies` runs first, gets CCRig's drawing from `next(e)` in a `ui.render` hook for `AbovePrompt`, and can add a line of its own under it. Or describe the line to Claude in a session ("add my open pull request count under the CCRig bar") and it writes the mod for you.

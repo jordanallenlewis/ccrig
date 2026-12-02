@@ -28,6 +28,7 @@ const RIG = JSON.stringify({
 type Opts = {
   settings?: Record<string, unknown>
   config?: string
+  files?: Record<string, string>
   rig?: string | null
   hookOut?: string | ((argv: string[]) => string)
   cli?: string
@@ -65,8 +66,8 @@ function setup(on: On, o: Opts = {}) {
   on('session.usage', () => ({ value: { context: { window: 1000000, percent: 12, tokens: 120000 }, rateLimits: [], startedAt: Date.now() } }))
   on('settings.read', () => ({ value: o.settings ?? {} }))
   on('env.get', ($, e) => ({ value: e.name === 'HOME' ? '/home/me' : undefined }))
-  on('fs.exists', ($, e) => ({ value: o.config != null && String(e.path).split('\\').join('/').endsWith('/.ccrig/statusline.config.json') }))
-  on('fs.read', () => ({ value: o.config ?? '' }))
+  on('fs.exists', ($, e) => ({ value: (o.files != null && String(e.path) in o.files) || (o.config != null && String(e.path).split('\\').join('/').endsWith('/.ccrig/statusline.config.json')) }))
+  on('fs.read', ($, e) => ({ value: o.files?.[String(e.path)] ?? o.config ?? '' }))
   on('process.run', ($, e) => {
     const argv = [...e.argv]
     seen.runs.push({ argv, init: e.init ?? {} })
@@ -361,6 +362,63 @@ test('the warn line comes from ~/.ccrig/statusline.config.json until a render re
   await measure($, 72)
   expect(seen.toasts.length).toBe(1)
 })
+
+// a curl install (or a git copy) keeps its config beside the script settings.json runs
+const CURL_SCRIPT = '/home/me/.claude/ccrig/statusline.js'
+const CURL_CONFIG = '/home/me/.claude/ccrig/statusline.config.json'
+const CCRIG_SCRIPT = '/*\n * CCRig: a command center for your terminal\n */\nconst LEGACY_CONFIG_PATH = path.join(__dirname, \'statusline.config.json\')'
+const CURL = {
+  statusLine: { type: 'command', command: '"/usr/bin/node" "' + CURL_SCRIPT + '"' },
+  hooks: { Stop: [{ hooks: [{ type: 'command', command: '"/usr/bin/node" "' + CURL_SCRIPT + '" --hook stop' }] }] },
+}
+
+test('beside a wired curl install, the warn line comes from the config next to that script (#65)', async ($, on) => {
+  const files = { [CURL_SCRIPT]: CCRIG_SCRIPT, [CURL_CONFIG]: '{"thresholds":{"usage":{"warn":70,"critical":80}}}' }
+  const { seen } = setup(on, { settings: CURL, files, config: '{"thresholds":{"usage":{"warn":95}}}' })
+  await start($)
+  await measure($, 72)
+  expect(seen.toasts.length).toBe(1)
+})
+
+test('beside a wired curl install, every statusline.js run reads and writes the config the bar reads (#65)', async ($, on) => {
+  const { seen } = setup(on, { settings: CURL, files: { [CURL_SCRIPT]: CCRIG_SCRIPT } })
+  await start($)
+  await $.command.run(ccrig('mode minimal'))
+  await $.command.run(ccrig('board'))
+  await settle()
+  const kinds = seen.runs.map((r) => r.argv.slice(2).join(' '))
+  expect(kinds).toContain('--mod-look')
+  expect(kinds).toContain('mode minimal')
+  expect(seen.runs.length).toBeGreaterThan(2)
+  for (const r of seen.runs) expect(r.init.env?.CCRIG_MOD_CONFIG).toBe(CURL_CONFIG)
+})
+
+test('after /clear the mod reads the config of the install wired now (#65)', async ($, on) => {
+  const settings: Record<string, unknown> = { ...WIRED }
+  const files = { [CURL_SCRIPT]: CCRIG_SCRIPT, [CURL_CONFIG]: '{"thresholds":{"usage":{"warn":70}}}' }
+  const { seen } = setup(on, { settings, files, config: '{"thresholds":{"usage":{"warn":95}}}' })
+  on('classic.SessionStart', () => ({}))
+  await start($)
+  // ccrig init from the curl install, mid-session
+  settings.statusLine = CURL.statusLine
+  await $.classic.SessionStart({ session_id: 'sess-2', transcript_path: '/t2', cwd: '/work', source: 'clear' })
+  await settle()
+  await measure($, 72)
+  expect(seen.toasts.length).toBe(1)
+})
+
+const OTHER_TOOL = { [CURL_SCRIPT]: '#!/usr/bin/env node\nconsole.log(\'my own bar\')' }
+for (const [name, settings, files] of [['an npm install', WIRED, undefined], ['a wired script that is gone', CURL, undefined], ['another tool\'s statusline.js', CURL, OTHER_TOOL]] as const) {
+  test(name + ' keeps ~/.ccrig: no config path is handed over (#65)', async ($, on) => {
+    const { seen } = setup(on, { settings, files, config: '{"thresholds":{"usage":{"warn":70}}}' })
+    await start($)
+    await $.command.run(ccrig('mode minimal'))
+    await measure($, 72)
+    expect(seen.toasts.length).toBe(1)
+    expect(seen.runs.length).toBeGreaterThan(0)
+    for (const r of seen.runs) expect(r.init.env?.CCRIG_MOD_CONFIG).toBeUndefined()
+  })
+}
 
 test('the warn line statusline.js reports wins over the config file', async ($, on) => {
   const state = { thresholds: { green: 50, yellow: 80, warn: 85, critical: 93 }, autopilot: 'notify', keepWorking: false, sessionBoard: false }
