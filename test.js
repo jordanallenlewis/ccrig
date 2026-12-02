@@ -3925,6 +3925,38 @@ test('the mod host state carries the bar\'s clock and weekday names for the pane
   assert.strictEqual(state({ LANG: 'en_GB.UTF-8' }, { resetStyle: 'clock' }).clock.style, 'clock');
   assert.strictEqual(state({ LANG: 'en_US.UTF-8' }, { resetStyle: 'clock24' }).clock.style, 'clock24');
   assert.strictEqual(state({ LANG: 'en_GB.UTF-8' }, { resetStyle: 'relative' }).clock.style, 'relative');
+  // refined names the weekday of a reset later this week, classic dates it: the pane follows (#60)
+  assert.strictEqual(state({ LANG: 'en_GB.UTF-8' }).clock.week, true);
+  assert.strictEqual(state({ LANG: 'en_GB.UTF-8', CCRIG_STYLE: 'classic' }).clock.week, false);
+});
+
+test('--mod-look prints only the clock and date layout, for a mod beside a wired status line (#60)', { skip: WIN && 'Node on Windows takes the locale from the system, not LANG' }, () => {
+  const sb = sandbox();
+  const before = fs.readdirSync(sb.cfg).sort();
+  const r = run(['--mod-look'], { env: R_ENV(sb, { CCRIG_HOST: 'mod', CCRIG_PURE: '1', LANG: 'de_DE.UTF-8' }) });
+  assert.strictEqual(r.code, 0, r.out);
+  const j = JSON.parse(r.out);
+  assert.deepStrictEqual(Object.keys(j).sort(), ['clock', 'date', 'v']);
+  assert.deepStrictEqual(j.date, { first: 'd', sep: '.', end: '.' });
+  assert.strictEqual(j.clock.style, 'clock24');
+  assert.match(j.clock.days[2], /^Di\.?$/, 'German Tuesday: ' + j.clock.days[2]);
+  assert.strictEqual(j.clock.week, true);
+  // the same answer the render's state carries
+  const sb2 = sandbox();
+  const st = JSON.parse(render(fullInput(), { env: R_ENV(sb2, { CCRIG_HOST: 'mod', CCRIG_PURE: '1', LANG: 'de_DE.UTF-8' }) }).out).state;
+  assert.deepStrictEqual({ date: st.date, clock: st.clock }, { date: j.date, clock: j.clock });
+  // classic style dates a reset later this week; resetStyle wins over the locale
+  const sb3 = sandbox();
+  const classic = JSON.parse(run(['--mod-look'], { env: R_ENV(sb3, { LANG: 'en_US.UTF-8', CCRIG_STYLE: 'classic' }), script: scriptCopy(sb3.dir, { resetStyle: 'clock24' }) }).out);
+  assert.deepStrictEqual(classic.clock, { style: 'clock24', days: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], week: false });
+  // a read only: no checkpoint, ticket, sample or mod marker in the Claude config folder
+  assert.deepStrictEqual(fs.readdirSync(sb.cfg).sort(), before);
+  // never beside another mode: the mode would silently not run
+  for (const other of ['--doctor', '--install']) {
+    const both = run(['--mod-look', other], { env: R_ENV(sandbox()) });
+    assert.strictEqual(both.code, 1, other);
+    assert.match(both.out, /pick one of/, other);
+  }
 });
 
 test('LC_TIME alone sets the clock and the date order (#56)', { skip: WIN && 'Node on Windows takes the locale from the system, not LC_TIME' }, () => {

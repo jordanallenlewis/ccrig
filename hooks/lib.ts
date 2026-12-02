@@ -171,7 +171,7 @@ function validState(x: unknown): ModState | null {
     // an older statusline.js sends no date layout; an unsound one is dropped
     ...(validDateParts(s.date) ? { date: { first: s.date.first, sep: s.date.sep, end: s.date.end } } : {}),
     // the same for the clock: an older statusline.js sends none, an unsound one is dropped
-    ...(validClock(s.clock) ? { clock: { style: s.clock.style, days: s.clock.days.slice() } } : {}),
+    ...(validClock(s.clock) ? { clock: copyClock(s.clock) } : {}),
   }
 }
 
@@ -258,8 +258,10 @@ export function useDateParts(p: unknown): void {
 }
 
 // How the status line writes a reset: its resetStyle (or, on 'auto', the locale's clock) and the locale's short
-// weekday names, Sunday first. statusline.js reads them; the mod's runtime may not see the locale.
-export interface ClockLook { style: 'clock' | 'clock24' | 'relative'; days: string[] }
+// weekday names, Sunday first. statusline.js reads them; the mod's runtime may not see the locale. `week` false:
+// the bar (classic style) dates a reset later this week instead of naming its weekday; an older statusline.js
+// sends no `week`, and the weekday stays.
+export interface ClockLook { style: 'clock' | 'clock24' | 'relative'; days: string[]; week?: boolean }
 const WEEKDAYS_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 // a weekday name is 1 to 12 characters with no control character, line or paragraph separator, or invisible
@@ -267,15 +269,33 @@ const WEEKDAYS_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 function validClock(p: unknown): p is ClockLook {
   if (!p || typeof p !== 'object') return false
   const o = p as Record<string, unknown>
-  return (o.style === 'clock' || o.style === 'clock24' || o.style === 'relative') && Array.isArray(o.days) && o.days.length === 7 &&
+  return (o.style === 'clock' || o.style === 'clock24' || o.style === 'relative') && (o.week === undefined || typeof o.week === 'boolean') &&
+    Array.isArray(o.days) && o.days.length === 7 &&
     o.days.every((x) => typeof x === 'string' && [...x].length >= 1 && [...x].length <= 12 && !/[\p{Cc}\p{Zl}\p{Zp}]|(?![\u200c\u200d])\p{Cf}/u.test(x))
+}
+
+function copyClock(p: ClockLook): ClockLook {
+  return { style: p.style, days: p.days.slice(), ...(typeof p.week === 'boolean' ? { week: p.week } : {}) }
 }
 
 let LOCALE_CLOCK: ClockLook | null = null
 
 // the clock statusline.js sent; until it arrives (or from an older statusline.js) a reset reads 8:53a with English days
 export function useClock(p: unknown): void {
-  if (validClock(p)) LOCALE_CLOCK = { style: p.style, days: p.days.slice() }
+  if (validClock(p)) LOCALE_CLOCK = copyClock(p)
+}
+
+// What `statusline.js --mod-look` prints: the date layout and the clock alone, for a session whose status line
+// ccrig init wired, where the mod never renders the bar. Each sound half is kept; anything else is null.
+export function parseLook(stdout: string): { date?: DateParts; clock?: ClockLook } | null {
+  let o: unknown
+  try { o = JSON.parse(stdout) } catch { return null }
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return null
+  const { date, clock } = o as { date?: unknown; clock?: unknown }
+  return {
+    ...(validDateParts(date) ? { date: { first: date.first, sep: date.sep, end: date.end } } : {}),
+    ...(validClock(clock) ? { clock: copyClock(clock) } : {}),
+  }
 }
 
 // the reset as the status line writes it: 8:53a (or 20:53, or 2h14m) today, Tue 8:53a this week, 7/22 6:53a later
@@ -309,8 +329,8 @@ export function fmtReset(resetsAt: string | undefined, nowMs: number, dateParts?
     clock = h + ':' + String(d.getMinutes()).padStart(2, '0') + ap
   }
   if (sameDay) return clock
-  // a reset inside the coming week reads as its weekday, the way the status line writes it
-  if (t - nowMs < 6 * 86400000) return (look?.days ?? WEEKDAYS_EN)[d.getDay()] + ' ' + clock
+  // a reset inside the coming week reads as its weekday, the way the refined status line writes it
+  if (look?.week !== false && t - nowMs < 6 * 86400000) return (look?.days ?? WEEKDAYS_EN)[d.getDay()] + ' ' + clock
   return fmtDayMonth(d, dateParts ?? (LOCALE_DATE ??= localeDateParts())) + ' ' + clock
 }
 

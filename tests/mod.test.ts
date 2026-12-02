@@ -31,6 +31,7 @@ type Opts = {
   rig?: string | null
   hookOut?: string | ((argv: string[]) => string)
   cli?: string
+  look?: string
   noBareNode?: boolean
   noNode?: boolean
   sessionId?: () => string
@@ -75,6 +76,7 @@ function setup(on: On, o: Opts = {}) {
       const out = typeof o.hookOut === 'function' ? o.hookOut(argv) : o.hookOut ?? ''
       return ran(out)
     }
+    if (argv.includes('--mod-look')) return ran(o.look ?? '')
     if (argv.length === 2) {
       if (o.rig === null) return { deny: 'node is not on PATH' }
       return ran(o.rig ?? RIG)
@@ -410,8 +412,11 @@ test('a /config change to the band applies at once, and the node from settings i
   await $.config.set({ key: 'ccrig.band', value: 'always', previous: 'auto', provider: { plugin: 'ccrig', tier: 'user' }, origin: { kind: 'composer' } })
   await settle()
   expect(renders(seen)).toBe(1)
-  expect(seen.runs[0]?.argv[0]).toBe('C:/Program Files/nodejs/node.exe')
-  expect(seen.runs[0]?.init.env).toMatchObject({ CCRIG_PURE: '1' })
+  // the first process is the clock read at start (#60), on the node settings.json names
+  expect(seen.runs[0]?.argv.slice(0, 1).concat(seen.runs[0]?.argv.slice(2) ?? [])).toEqual(['C:/Program Files/nodejs/node.exe', '--mod-look'])
+  const render = seen.runs.find((r) => r.argv.length === 2)
+  expect(render?.argv[0]).toBe('C:/Program Files/nodejs/node.exe')
+  expect(render?.init.env).toMatchObject({ CCRIG_PURE: '1' })
   await $.config.set({ key: 'ccrig.band', value: 'off', previous: 'always', provider: { plugin: 'ccrig', tier: 'user' }, origin: { kind: 'composer' } })
   await measure($, 97)
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
@@ -590,4 +595,89 @@ test('closing the terminal with autopilot on resume hands the resume to the watc
   await start($)
   await $.classic.SessionEnd({ session_id: 'sess-1', transcript_path: '/t', cwd: '/w', reason: 'prompt_input_exit' })
   expect(hookRuns(seen)).toEqual(['mod-exit'])
+})
+
+// ---- a wired status line: the bar's clock and date layout without a render (#60) -----------------
+
+const looks = (seen: Seen) => seen.runs.filter((r) => r.argv.includes('--mod-look'))
+const DE_DAYS = ['So.', 'Mo.', 'Di.', 'Mi.', 'Do.', 'Fr.', 'Sa.']
+// a reset three days out at 20:05 local: inside the coming week, not today
+function resetIn3Days(): Date {
+  const at = new Date(Date.now() + 3 * 86400000)
+  at.setHours(20, 5, 0, 0)
+  return at
+}
+
+test('a wired terminal session asks statusline.js once for the clock and date layout, and acts on nothing', async ($, on) => {
+  const { seen, clock } = setup(on, { settings: WIRED })
+  await start($)
+  await clock.advance(3 * 60 * 1000)
+  await measure($, 40)
+  await settle()
+  expect(renders(seen)).toBe(0)
+  expect(looks(seen).length).toBe(1)
+  const run = looks(seen)[0]!
+  expect(run.argv[0]).toBe('node')
+  expect(run.argv[1]).toMatch(/statusline\.js$/)
+  // it may read, never act: no interactive flag, and the wired status line keeps its own work
+  expect(run.init.env).toMatchObject({ CCRIG_HOST: 'mod', CCRIG_PURE: '1' })
+  expect(run.init.env!.CCRIG_INTERACTIVE).toBeUndefined()
+})
+
+test('a wired terminal session reads the clock again after /clear, and a compact reads nothing', async ($, on) => {
+  const { seen } = setup(on, { settings: WIRED })
+  on('classic.SessionStart', () => ({}))
+  await start($)
+  expect(looks(seen).length).toBe(1)
+  await $.classic.SessionStart({ session_id: 'sess-2', transcript_path: '/t2', cwd: '/work', source: 'clear' })
+  await settle()
+  expect(looks(seen).length).toBe(2)
+  await $.classic.SessionStart({ session_id: 'sess-2', transcript_path: '/t2', cwd: '/work', source: 'compact' })
+  await settle()
+  expect(looks(seen).length).toBe(2)
+  expect(renders(seen)).toBe(0)
+})
+
+for (const [name, surface, interactive] of [['VS Code', 'vscode', true], ['Desktop', 'desktop', true], ['headless', null, false]] as const) {
+  test('a wired ' + name + ' session starts no process for the clock', async ($, on) => {
+    const { seen, clock } = setup(on, { settings: WIRED })
+    await start($, surface, interactive)
+    await clock.advance(3 * 60 * 1000)
+    await measure($, 40)
+    await settle()
+    expect(seen.runs.length).toBe(0)
+  })
+}
+
+test('standalone, the render brings the clock: no separate call', async ($, on) => {
+  const { seen } = setup(on)
+  await start($)
+  expect(renders(seen)).toBe(1)
+  expect(looks(seen).length).toBe(0)
+})
+
+test('with a wired status line, the toast, the band alert and /ccrig write a reset in the bar\'s clock and weekday (#60)', async ($, on) => {
+  const look = JSON.stringify({ v: '1.10.1', date: { first: 'd', sep: '.', end: '.' }, clock: { style: 'clock24', days: DE_DAYS, week: true } })
+  const { seen } = setup(on, { settings: WIRED, look })
+  await start($)
+  const at = resetIn3Days()
+  const reset = DE_DAYS[at.getDay()] + ' 20:05'
+  await measure($, 92, 'seven_day', at.toISOString())
+  expect(seen.toasts.length).toBe(1)
+  expect(seen.toasts[0]).toContain('resets ' + reset + '.')
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: 'resets ' + reset + ' · claude --resume sess-1' })).toBeDefined()
+  await ui.unmount()
+  const answer = await $.command.run(ccrig(''))
+  expect(answer.text).toContain('(resets ' + reset + ')')
+})
+
+test('with a wired classic-style status line, a reset later this week is dated, as the bar dates it (#60)', async ($, on) => {
+  const look = JSON.stringify({ v: '1.10.1', date: { first: 'd', sep: '.', end: '.' }, clock: { style: 'clock24', days: DE_DAYS, week: false } })
+  const { seen } = setup(on, { settings: WIRED, look })
+  await start($)
+  const at = resetIn3Days()
+  await measure($, 92, 'seven_day', at.toISOString())
+  expect(seen.toasts.length).toBe(1)
+  expect(seen.toasts[0]).toContain('resets ' + at.getDate() + '.' + (at.getMonth() + 1) + '. 20:05.')
 })
