@@ -15,7 +15,7 @@ import type { Span, Seg, Usage, RateLimit, ModState } from './lib'
 import {
   CHANGES_BAR, COLOR, HELP, USAGE_PLANS, alertFor, alertKey, ansiToSpans, classicResult, cliArgs, configFrom,
   crossings, detectWiring, fmtReset, liveLimits, nativeSegments, nodeFromSettings, packLines,
-  parseRigOutput, plainText, resumeCommand, splitArgs, statusInput, summaryLine, usageSeg, useClock, useDateParts,
+  parseLook, parseRigOutput, plainText, resumeCommand, splitArgs, statusInput, summaryLine, usageSeg, useClock, useDateParts,
   windowLabel, withFable, xterm256,
 } from './lib'
 
@@ -222,6 +222,22 @@ async function refreshRig($: EngineInterface) {
   $.ui.invalidate('ui.render')
 }
 
+// A wired status line draws the bar, so the mod never renders it and never learns how the bar writes a reset.
+// Ask statusline.js for that alone, once per terminal session: the toasts, the band alert and /ccrig then
+// write the locale's clock, weekday names and date order. Read again after /clear, resume and fork, which also
+// pick up a style or resetStyle changed meanwhile. Only it reads; the wired status line acts.
+async function refreshLook($: EngineInterface) {
+  if (!draws || surface !== 'terminal' || wantRig()) return
+  try {
+    const out = await runCcrig($, ['--mod-look'], { env: { CCRIG_HOST: 'mod', CCRIG_PURE: '1' }, timeoutMs: 15000 })
+    const look = out.exitCode === 0 ? parseLook(out.stdout) : null
+    if (look?.date) useDateParts(look.date)
+    if (look?.clock) useClock(look.clock)
+  } catch {
+    // no Node on PATH: the runtime's own clock stays
+  }
+}
+
 async function refreshBoard($: EngineInterface) {
   try {
     const out = await runCcrig($, ['--board'], { env: { CCRIG_HOST: 'mod', NO_COLOR: '1' }, timeoutMs: 15000 })
@@ -422,6 +438,7 @@ export const register: Register = (on, options = {}) => {
     await loadConfig($)
     if (draws) {
       void refreshRig($)
+      void refreshLook($)
       // between turns only the clock and git state move: redraw once a minute
       $.clock.every(60000, () => { void refreshRig($) })
       $.clock.every(5000, () => { if (boardOpen) void refreshBoard($) })
@@ -465,7 +482,10 @@ export const register: Register = (on, options = {}) => {
       cancelResume()
       await learnSession($)
       noteHookInput(e)
-      if (draws) void refreshRig($)
+      if (draws) {
+        void refreshRig($)
+        void refreshLook($)
+      }
     }
     if ((e.source === 'resume' || e.source === 'compact') && !wired('session-start')) return forward($, 'session-start', e, base)
     return base

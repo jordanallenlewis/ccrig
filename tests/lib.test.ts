@@ -2,7 +2,7 @@
 import { expect, test } from 'claude-code/testing'
 import {
   alertFor, alertKey, ansiToSpans, classicResult, cliArgs, configFrom, crossings, detectWiring,
-  displayModel, fmtDayMonth, fmtReset, localeDateParts, nativeSegments, nodeFromSettings, packLines, parseRigOutput, plainText,
+  displayModel, fmtDayMonth, fmtReset, localeDateParts, nativeSegments, nodeFromSettings, packLines, parseLook, parseRigOutput, plainText,
   resumeCommand, splitArgs, statusInput, summaryLine, thresholdsFrom, useClock, useDateParts, withFable, xterm256, DEFAULT_THRESHOLDS,
 } from '../hooks/lib'
 
@@ -154,6 +154,50 @@ test('the bar\'s clock and weekday names reach the pane (#58)', () => {
     useClock({ style: 'clock', days: EN })
   }
   expect(fmtReset(iso, now)).toBe('Tue 8:05p')
+})
+
+test('a classic-style bar dates a reset later this week, and the pane follows it (#60)', () => {
+  const thresholds = { green: 50, yellow: 80, warn: 85, critical: 93 }
+  const base = { thresholds, autopilot: 'notify', keepWorking: false, sessionBoard: false }
+  const DE = ['So.', 'Mo.', 'Di.', 'Mi.', 'Do.', 'Fr.', 'Sa.']
+  const EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+  const st = (clock: unknown) => parseRigOutput(JSON.stringify({ segments: [], state: { ...base, clock } }))!.state!
+  expect(st({ style: 'clock24', days: EN, week: false }).clock).toEqual({ style: 'clock24', days: EN, week: false })
+  expect(st({ style: 'clock24', days: EN, week: true }).clock).toEqual({ style: 'clock24', days: EN, week: true })
+  // an older statusline.js sends no week: kept out, so the weekday stays
+  expect(st({ style: 'clock24', days: EN }).clock).toEqual({ style: 'clock24', days: EN })
+  expect('clock' in st({ style: 'clock24', days: EN, week: 'no' })).toBe(false)
+  const at = new Date(2026, 9, 6, 20, 5) // a Tuesday, 20:05 local
+  const now = at.getTime() - 3 * 86400000
+  const iso = at.toISOString()
+  const MD = { first: 'm' as const, sep: '/', end: '' }
+  expect(fmtReset(iso, now, MD, { style: 'clock24', days: EN, week: false })).toBe('10/6 20:05')
+  expect(fmtReset(iso, now, { first: 'd', sep: '.', end: '.' }, { style: 'clock24', days: DE, week: false })).toBe('6.10. 20:05')
+  expect(fmtReset(iso, now, MD, { style: 'clock24', days: EN, week: true })).toBe('Tue 20:05')
+  // today stays a bare clock either way
+  expect(fmtReset(iso, at.getTime() - 3600000, MD, { style: 'clock', days: EN, week: false })).toBe('8:05p')
+  try {
+    useClock({ style: 'clock', days: EN, week: false })
+    useDateParts(MD)
+    expect(fmtReset(iso, now)).toBe('10/6 8:05p')
+  } finally {
+    useClock({ style: 'clock', days: EN })
+    useDateParts(localeDateParts('en-US'))
+  }
+  expect(fmtReset(iso, now)).toBe('Tue 8:05p')
+})
+
+test('parseLook reads the clock and date layout statusline.js prints for a wired session (#60)', () => {
+  const DE = ['So.', 'Mo.', 'Di.', 'Mi.', 'Do.', 'Fr.', 'Sa.']
+  const date = { first: 'd', sep: '.', end: '.' }
+  const clock = { style: 'clock24', days: DE, week: true }
+  expect(parseLook(JSON.stringify({ v: '1.10.1', date, clock }))).toEqual({ date, clock })
+  // each half on its own; an unsound half is dropped, never drawn
+  expect(parseLook(JSON.stringify({ date }))).toEqual({ date })
+  expect(parseLook(JSON.stringify({ date: { first: 'x', sep: '.', end: '' }, clock }))).toEqual({ clock })
+  expect(parseLook(JSON.stringify({ date, clock: { style: 'auto', days: DE } }))).toEqual({ date })
+  // not JSON, or not an object: nothing
+  for (const bad of ['', 'ok\n', 'null', '[]', '42']) expect(parseLook(bad)).toBeNull()
 })
 
 test('thresholdsFrom reads thresholds.usage and ignores junk', () => {

@@ -12,6 +12,7 @@ In-progress work lives under `[Unreleased]` until it's cut.
 ## [Unreleased]
 
 ### Fixed
+- With a status line wired by `ccrig init`, the toasts, the band alert and `/ccrig` in Claude Code now write a reset the way the bar does too: your locale's clock, weekday names and day/month order (`Di 20:05`, `30.11. 20:05`). The mod does not draw the bar there, so it used to keep `Tue 8:05p` and month/day dates. It now asks `statusline.js` when a terminal session starts and again after `/clear` or a resume; that call only reads (it writes nothing but the locale cache the bar keeps too). VS Code, Desktop and `claude -p` sessions start no process for it. With `style: classic`, a reset later this week is dated (`10/6 20:05`), as the classic bar dates it, instead of named by its weekday (#60). A curl install's own `style` and `resetStyle` settings do not reach the mod yet (#65).
 - The `/ccrig` pane, the spinner usage and the toasts in Claude Code write a reset the way the bar does: a 24-hour clock where your locale uses one (`Tue 20:05` in en-GB), your locale's weekday names (`Di 20:05` in German), and your `resetStyle` (`clock`, `clock24` or `relative`). This holds when the mod draws the bar (no status line wired by `ccrig init`, or `band: always`); they used to write `Tue 8:05p` whatever the locale or setting. An older `statusline.js` keeps the old look (#58).
 - Reset times follow your time locale the way the C library does: `LC_ALL`, then `LC_TIME`, then `LANG`. `LANG=en_US.UTF-8 LC_TIME=en_GB.UTF-8` (English messages, British dates) now gives a 24-hour clock, British weekday names and day/month dates on the bar, and `LANG=de_DE.UTF-8 LC_MESSAGES=en_US.UTF-8` keeps German dates. Node never reads `LC_TIME` and reads `LC_MESSAGES` before `LANG`, so the bar used to follow the wrong one. An empty `LC_ALL` no longer hides `LANG`. `LC_TIME=C` changes nothing, and Windows keeps the system's own locale. The `/ccrig` pane gets the new day/month order too (#56).
 - A reset more than six days out is dated in your locale's order: `30/11 20:04` in en-GB, `30.11. 20:04` in German, `11/30 8:04p` in en-US. The date used to read month/day everywhere, so `12/5` meant 12 May to a day-first reader. The `/ccrig` pane in Claude Code follows the same rule (#52).
@@ -501,7 +502,7 @@ In-progress work lives under `[Unreleased]` until it's cut.
 The first public release of **ccrig**: the operational layer you run Claude Code from.
 
 ccrig began life as "Claude Code Better Status Line," a single-file status line that read
-[Claude Code](https://claude.com/claude-code)'s own stdin. It grew into a full rig: a live
+[Claude Code](https://code.claude.com/docs/en/overview)'s own stdin. It grew into a full rig: a live
 command bar plus an opt-in guardian that survives usage limits, self-update, and tools for
 running many sessions. This release consolidates all of that into one intentional 1.0.0.
 It's a single Node file with zero dependencies; the render makes no network calls, and
