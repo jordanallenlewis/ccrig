@@ -3452,6 +3452,34 @@ test('mod host: CCRIG_MOD_CONFIG reads and writes the config beside a wired stan
   assert.ok(!fs.existsSync(path.join(sb.home, '.ccrig', 'statusline.config.json')), 'nothing written to ~/.ccrig');
 });
 
+test('mod host: a wired symlink to a standalone copy reads and writes the config beside the real script (#65)', () => {
+  const sb = sandbox();
+  const real = path.join(sb.dir, 'real'), link = path.join(sb.dir, 'link');
+  fs.mkdirSync(real); fs.mkdirSync(link);
+  scriptCopy(real);
+  try { fs.symlinkSync(path.join(real, 'statusline.js'), path.join(link, 'statusline.js')); } catch { return; } // no symlink right on this system
+  const env = { CLAUDE_CONFIG_DIR: sb.cfg, HOME: sb.home, CCRIG_HOST: 'mod', CCRIG_MOD_CONFIG: path.join(link, 'statusline.config.json') };
+  const r = run(['--mode', 'minimal'], { env });
+  assert.strictEqual(r.code, 0, r.out);
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(real, 'statusline.config.json'), 'utf8')).mode, 'minimal');
+  assert.ok(!fs.existsSync(path.join(link, 'statusline.config.json')), 'nothing written beside the link');
+  assert.ok(!fs.existsSync(path.join(sb.home, '.ccrig', 'statusline.config.json')), 'nothing written to ~/.ccrig');
+});
+
+test('mod host: a wired symlink into an npm install keeps the config in ~/.ccrig (#65)', () => {
+  const sb = sandbox();
+  const pkg = path.join(sb.dir, 'nm', 'node_modules', 'ccrig'), bin = path.join(sb.dir, 'bin');
+  fs.mkdirSync(pkg, { recursive: true }); fs.mkdirSync(bin);
+  scriptCopy(pkg);
+  try { fs.symlinkSync(path.join(pkg, 'statusline.js'), path.join(bin, 'statusline.js')); } catch { return; }
+  const env = { CLAUDE_CONFIG_DIR: sb.cfg, HOME: sb.home, CCRIG_HOST: 'mod', CCRIG_MOD_CONFIG: path.join(bin, 'statusline.config.json') };
+  const r = run(['--mode', 'expanded'], { env });
+  assert.strictEqual(r.code, 0, r.out);
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(sb.home, '.ccrig', 'statusline.config.json'), 'utf8')).mode, 'expanded');
+  assert.ok(!fs.existsSync(path.join(bin, 'statusline.config.json')), 'nothing written beside the link');
+  assert.ok(!fs.existsSync(path.join(pkg, 'statusline.config.json')), 'nothing written inside the npm package');
+});
+
 test('mod host: CCRIG_MOD_CONFIG counts only as an absolute path to a statusline.config.json, and only for the mod (#65)', () => {
   const sb = sandbox();
   const other = path.join(sb.dir, 'other');

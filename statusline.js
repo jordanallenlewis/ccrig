@@ -241,7 +241,18 @@ const MOD_HOST = process.env.CCRIG_HOST === 'mod';
 const MOD_CONFIG_PATH = MOD_HOST ? modConfigPath(process.env.CCRIG_MOD_CONFIG) : '';
 const CONFIG_PATH = MOD_CONFIG_PATH || ((MOD_HOST || /[\\/]node_modules[\\/]/.test(__dirname)) ? path.join(homeDirSafe(), '.ccrig', 'statusline.config.json') : LEGACY_CONFIG_PATH);
 // only an absolute path to a file named statusline.config.json counts
-function modConfigPath(p) { p = String(p || ''); return path.isAbsolute(p) && path.basename(p) === 'statusline.config.json' ? path.normalize(p) : ''; }
+// A wired bar runs from its script's real path (symlinks resolved), so its config sits beside the real
+// script, or in ~/.ccrig when that is an npm install. The mod names the path as written in settings.json:
+// follow the statusline.js beside it to the same answer. No script there: keep the path as given.
+function modConfigPath(p) {
+  p = String(p || '');
+  if (!path.isAbsolute(p) || path.basename(p) !== 'statusline.config.json') return '';
+  p = path.normalize(p);
+  let real;
+  try { real = fs.realpathSync(path.join(path.dirname(p), 'statusline.js')); } catch { return p; }
+  if (/[\\/]node_modules[\\/]/.test(real)) return '';
+  return path.join(path.dirname(real), 'statusline.config.json');
+}
 function homeDirSafe() { try { return os.homedir(); } catch { return process.env.HOME || process.env.USERPROFILE || os.tmpdir(); } }
 // a JSON file saved by a Windows editor (or PowerShell 5.1 Set-Content -Encoding UTF8) can start with a
 // UTF-8 BOM, which JSON.parse rejects
