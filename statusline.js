@@ -250,7 +250,7 @@ function modConfigPath(p) {
   p = path.normalize(p);
   let real;
   try { real = fs.realpathSync(path.join(path.dirname(p), 'statusline.js')); } catch { return p; }
-  if (/[\\/]node_modules[\\/]/.test(real)) return '';
+  if (/[\\/]node_modules[\\/]/.test(path.dirname(real))) return ''; // the same test the bar makes on its own directory
   return path.join(path.dirname(real), 'statusline.config.json');
 }
 function homeDirSafe() { try { return os.homedir(); } catch { return process.env.HOME || process.env.USERPROFILE || os.tmpdir(); } }
@@ -2796,7 +2796,7 @@ if (argv[0] && !argv[0].startsWith('-')) {
 // validate every flag BEFORE any mode runs: a typo in a modifier (--this-profle, --no-gaurdian) must stop
 // the command, not silently widen it to every profile or wire the guardian. (Claude Code passes no args.)
 if (argv.some((a) => a.startsWith('--'))) {
-  const KNOWN = new Set(['--install', '--install-guardian', '--no-guardian', '--uninstall', '--uninstall-guardian', '--doctor', '--mode', '--autopilot', '--keep-working', '--board', '--sessions', '--status', '--disarm', '--purge', '--update', '--check-update', '--whatsnew', '--dismiss-update', '--options', '--config', '--demo', '--selftest', '--version', '--help', '--cols', '--this-profile', '--auto', '--force', '--hook', '--watch', '--name', '--collapse', '--expand', '--toggle', '--fetch-fable', '--report', '--mod-look']);
+  const KNOWN = new Set(['--install', '--install-guardian', '--no-guardian', '--uninstall', '--uninstall-guardian', '--doctor', '--mode', '--autopilot', '--keep-working', '--board', '--sessions', '--status', '--disarm', '--purge', '--update', '--check-update', '--whatsnew', '--dismiss-update', '--options', '--config', '--demo', '--selftest', '--version', '--help', '--cols', '--this-profile', '--auto', '--force', '--hook', '--watch', '--name', '--collapse', '--expand', '--toggle', '--fetch-fable', '--report', '--mod-look', '--mod-config']);
   const unknown = argv.find((a) => a.startsWith('--') && !KNOWN.has(a));
   if (unknown) { process.stdout.write('unknown flag: ' + unknown + '\nRun  ccrig --help  for the flag list.\n'); process.exit(1); }
   if (argv.includes('--auto') && !argv.includes('--install-guardian')) { process.stdout.write('--auto goes with --install-guardian (ccrig --install-guardian --auto).\n'); process.exit(1); }
@@ -3887,7 +3887,7 @@ function runSessions() {
 // one mode at a time: silently ignoring the second flag misleads the user. This gate sits ABOVE
 // the one-shot dispatch so a combined command (e.g. `--purge --install`) is rejected, not half-run.
 // --hook/--watch are installer-wired internals, never user-typed, so they are exempt.
-const EXCLUSIVE = ['--install', '--install-guardian', '--uninstall', '--uninstall-guardian', '--doctor', '--config', '--demo', '--selftest', '--mode', '--autopilot', '--keep-working', '--board', '--sessions', '--status', '--disarm', '--purge', '--options', '--update', '--check-update', '--whatsnew', '--dismiss-update', '--name', '--collapse', '--expand', '--toggle', '--fetch-fable', '--mod-look'];
+const EXCLUSIVE = ['--install', '--install-guardian', '--uninstall', '--uninstall-guardian', '--doctor', '--config', '--demo', '--selftest', '--mode', '--autopilot', '--keep-working', '--board', '--sessions', '--status', '--disarm', '--purge', '--options', '--update', '--check-update', '--whatsnew', '--dismiss-update', '--name', '--collapse', '--expand', '--toggle', '--fetch-fable', '--mod-look', '--mod-config'];
 const picked = EXCLUSIVE.filter((m) => argv.includes(m));
 if (picked.length > 1) {
   process.stdout.write('pick one of: ' + picked.join(', ') + '\n');
@@ -3896,6 +3896,7 @@ if (picked.length > 1) {
 
 // --mod-look: the Claude Code mod's one read in a session whose status line ccrig init wired (no render there)
 if (argv.includes('--mod-look')) { process.stdout.write(JSON.stringify({ v: VERSION, ...modLook() })); return; }
+if (argv.includes('--mod-config')) { process.stdout.write(JSON.stringify({ config: CONFIG_PATH })); return; } // the file this run reads and writes, for the mod
 if (argv.includes('--hook')) { let inp = {}; try { inp = JSON.parse(fs.readFileSync(0, 'utf8')); } catch {} runHook(argv[argv.indexOf('--hook') + 1], inp); }
 // `--board --watch` is the board's own redraw loop, not the auto-resume watcher, so --board wins here
 if (argv.includes('--watch') && !argv.includes('--board')) { runWatch(argv[argv.indexOf('--watch') + 1]); return; }
