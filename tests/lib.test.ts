@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import {
   alertFor, alertKey, ansiToSpans, classicResult, cliArgs, configFrom, crossings, detectWiring,
   displayModel, fmtDayMonth, fmtReset, localeDateParts, nativeSegments, nodeFromSettings, packLines, parseLook, parseRigOutput, plainText,
-  resumeCommand, splitArgs, statusInput, summaryLine, thresholdsFrom, useClock, useDateParts, withFable, xterm256, DEFAULT_THRESHOLDS,
+  resumeCommand, splitArgs, isCcrigScript, standaloneConfig, statusInput, summaryLine, thresholdsFrom, useClock, useDateParts, withFable, xterm256, DEFAULT_THRESHOLDS,
 } from '../hooks/lib'
 
 const NOW = Date.UTC(2026, 9, 1, 15, 0, 0)
@@ -263,6 +263,39 @@ test('detectWiring and nodeFromSettings read exec-form hooks (Windows, no Git Ba
   const settings = { statusLine: { command: 'node C:/npm/node_modules/ccrig/statusline.js' }, hooks: { Stop: [exec('stop'), exec('board-stop')], UserPromptSubmit: [exec('user-prompt')] } }
   expect(detectWiring(settings)).toEqual({ statusLine: true, hooks: ['board-stop', 'stop', 'user-prompt'] })
   expect(nodeFromSettings({ hooks: { Stop: [exec('stop')] } })).toBe('C:\\Program Files\\nodejs\\node.exe')
+})
+
+test('standaloneConfig finds the config beside a wired standalone or git copy of statusline.js (#65)', () => {
+  const home = '/home/me'
+  const curl = '/home/me/.claude/ccrig/statusline.js'
+  const beside = { script: curl, config: '/home/me/.claude/ccrig/statusline.config.json' }
+  expect(standaloneConfig({ statusLine: { command: '"/usr/bin/node" "' + curl + '"' } }, home)).toEqual(beside)
+  expect(standaloneConfig({ statusLine: { command: 'node ' + curl } }, home)).toEqual(beside)
+  expect(standaloneConfig({ statusLine: { command: 'node ~/.claude/ccrig/statusline.js' } }, home)).toEqual(beside)
+  expect(standaloneConfig({ statusLine: { command: 'node ~/.claude/ccrig/statusline.js' } }, '')).toBe(null)
+  // only hooks wired (exec form on Windows): they read the same file
+  const exec = { hooks: [{ type: 'command', command: 'C:/nodejs/node.exe', args: ['C:/Users/me/.claude/ccrig/statusline.js', '--hook', 'stop'] }] }
+  expect(standaloneConfig({ hooks: { Stop: [exec] } }, 'C:\\Users\\me')).toEqual({ script: 'C:/Users/me/.claude/ccrig/statusline.js', config: 'C:/Users/me/.claude/ccrig/statusline.config.json' })
+  expect(standaloneConfig({ statusLine: { command: 'node "C:\\My Tools\\ccrig\\statusline.js"' } }, home)).toEqual({ script: 'C:\\My Tools\\ccrig\\statusline.js', config: 'C:\\My Tools\\ccrig\\statusline.config.json' })
+  // an npm install, a bare ccrig, a relative path, $HOME and other status lines keep ~/.ccrig
+  expect(standaloneConfig({ statusLine: { command: '"/usr/bin/node" "/usr/lib/node_modules/ccrig/statusline.js"' } }, home)).toBe(null)
+  expect(standaloneConfig({ statusLine: { command: 'node C:/npm/node_modules/ccrig/statusline.js' } }, home)).toBe(null)
+  expect(standaloneConfig({ statusLine: { command: 'ccrig' } }, home)).toBe(null)
+  expect(standaloneConfig({ statusLine: { command: 'node ccrig/statusline.js' } }, home)).toBe(null)
+  expect(standaloneConfig({ statusLine: { command: 'node $HOME/.claude/ccrig/statusline.js' } }, home)).toBe(null)
+  expect(standaloneConfig({ statusLine: { command: 'node /x/my-bar.js' } }, home)).toBe(null)
+  expect(standaloneConfig(null, home)).toBe(null)
+  // a wired CCRig status line decides alone: leftover hooks of an old standalone copy do not count
+  const leftover = { hooks: [{ type: 'command', command: 'node /old/copy/statusline.js --hook stop' }] }
+  expect(standaloneConfig({ statusLine: { command: 'ccrig' }, hooks: { Stop: [leftover] } }, home)).toBe(null)
+  expect(standaloneConfig({ hooks: { Stop: [leftover] } }, home)).toEqual({ script: '/old/copy/statusline.js', config: '/old/copy/statusline.config.json' })
+})
+
+test('isCcrigScript tells a CCRig copy from another tool named statusline.js (#65)', () => {
+  expect(isCcrigScript('#!/usr/bin/env node\n/*\n * CCRig: a command center\n */\nconst C = path.join(__dirname, \'statusline.config.json\')')).toBe(true)
+  expect(isCcrigScript('#!/usr/bin/env node\n// my own status line\nconsole.log(\'hi\')')).toBe(false)
+  expect(isCcrigScript('// my own bar, it reads statusline.config.json too')).toBe(false)
+  expect(isCcrigScript('')).toBe(false)
 })
 
 test('nodeFromSettings finds the node a wired CCRig command runs', () => {

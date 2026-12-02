@@ -234,16 +234,21 @@ const STYLES = ['refined', 'classic'];
 // a standalone or git copy keeps it next to the script, where --update never touches it.
 // The Claude Code mod (hooks/ccrig.ts) runs this file out of the plugin cache, which /plugin also replaces
 // on every update, so it sets CCRIG_HOST=mod and shares the npm location: one config for both installs.
+// Beside a wired standalone or git copy, which keeps its config next to that copy, the mod names that file in
+// CCRIG_MOD_CONFIG, so its toasts, band and /ccrig follow the settings the wired bar follows.
 const LEGACY_CONFIG_PATH = path.join(__dirname, 'statusline.config.json');
 const MOD_HOST = process.env.CCRIG_HOST === 'mod';
-const CONFIG_PATH = (MOD_HOST || /[\\/]node_modules[\\/]/.test(__dirname)) ? path.join(homeDirSafe(), '.ccrig', 'statusline.config.json') : LEGACY_CONFIG_PATH;
+const MOD_CONFIG_PATH = MOD_HOST ? modConfigPath(process.env.CCRIG_MOD_CONFIG) : '';
+const CONFIG_PATH = MOD_CONFIG_PATH || ((MOD_HOST || /[\\/]node_modules[\\/]/.test(__dirname)) ? path.join(homeDirSafe(), '.ccrig', 'statusline.config.json') : LEGACY_CONFIG_PATH);
+// only an absolute path to a file named statusline.config.json counts
+function modConfigPath(p) { p = String(p || ''); return path.isAbsolute(p) && path.basename(p) === 'statusline.config.json' ? path.normalize(p) : ''; }
 function homeDirSafe() { try { return os.homedir(); } catch { return process.env.HOME || process.env.USERPROFILE || os.tmpdir(); } }
 // a JSON file saved by a Windows editor (or PowerShell 5.1 Set-Content -Encoding UTF8) can start with a
 // UTF-8 BOM, which JSON.parse rejects
 function parseJsonText(s) { return JSON.parse(String(s).replace(/^\uFEFF/, '')); }
 function readConfigFile() {
   try { return parseJsonText(fs.readFileSync(CONFIG_PATH, 'utf8')); }
-  catch (e) { if (e.code !== 'ENOENT' || CONFIG_PATH === LEGACY_CONFIG_PATH) throw e; }
+  catch (e) { if (e.code !== 'ENOENT' || CONFIG_PATH === LEGACY_CONFIG_PATH || CONFIG_PATH === MOD_CONFIG_PATH) throw e; }
   // first run of an npm install that still has a config beside the script: adopt it and move it out
   const legacy = parseJsonText(fs.readFileSync(LEGACY_CONFIG_PATH, 'utf8'));
   try { fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true }); fs.copyFileSync(LEGACY_CONFIG_PATH, CONFIG_PATH); } catch {}
