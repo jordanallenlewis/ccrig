@@ -33,6 +33,7 @@ type Opts = {
   hookOut?: string | ((argv: string[]) => string)
   cli?: string
   look?: string
+  modConfig?: string
   noBareNode?: boolean
   noNode?: boolean
   sessionId?: () => string
@@ -78,6 +79,7 @@ function setup(on: On, o: Opts = {}) {
       return ran(out)
     }
     if (argv.includes('--mod-look')) return ran(o.look ?? '')
+    if (argv.includes('--mod-config')) return ran(o.modConfig ?? '')
     if (argv.length === 2) {
       if (o.rig === null) return { deny: 'node is not on PATH' }
       return ran(o.rig ?? RIG)
@@ -406,6 +408,40 @@ test('after /clear the mod reads the config of the install wired now (#65)', asy
   await measure($, 72)
   expect(seen.toasts.length).toBe(1)
 })
+
+// a wired symlink: the bar runs from the real script, so statusline.js names the file it reads (#65)
+test('a wired symlink to a standalone copy: the mod reads and writes the file statusline.js names, not the one beside the link (#65)', async ($, on) => {
+  const real = '/home/me/dotfiles/ccrig/statusline.config.json'
+  const files = { [CURL_SCRIPT]: CCRIG_SCRIPT, [CURL_CONFIG]: '{"thresholds":{"usage":{"warn":95}}}', [real]: '{"thresholds":{"usage":{"warn":70}}}' }
+  const { seen } = setup(on, { settings: CURL, files, modConfig: JSON.stringify({ config: real }) })
+  await start($)
+  await $.command.run(ccrig('mode minimal'))
+  await measure($, 72)
+  expect(seen.toasts.length).toBe(1)
+  expect(seen.runs.some((r) => r.argv.includes('--mod-config'))).toBe(true)
+  for (const r of seen.runs.filter((r) => !r.argv.includes('--mod-config'))) expect(r.init.env?.CCRIG_MOD_CONFIG).toBe(real)
+})
+
+test('a wired symlink into an npm install: the mod reads and writes ~/.ccrig, not the file beside the link (#65)', async ($, on) => {
+  const npm = '/home/me/.ccrig/statusline.config.json'
+  const files = { [CURL_SCRIPT]: CCRIG_SCRIPT, [CURL_CONFIG]: '{"thresholds":{"usage":{"warn":95}}}' }
+  const { seen } = setup(on, { settings: CURL, files, config: '{"thresholds":{"usage":{"warn":70}}}', modConfig: JSON.stringify({ config: npm }) })
+  await start($)
+  await $.command.run(ccrig('mode minimal'))
+  await measure($, 72)
+  expect(seen.toasts.length).toBe(1)
+  for (const r of seen.runs.filter((r) => !r.argv.includes('--mod-config'))) expect(r.init.env?.CCRIG_MOD_CONFIG).toBe(npm)
+})
+
+for (const [name, modConfig] of [['is silent', ''], ['answers with text', 'nope'], ['names a relative path', JSON.stringify({ config: 'relative/statusline.config.json' })], ['names another file', JSON.stringify({ config: '/x/other.json' })]] as const) {
+  test('a statusline.js that ' + name + ' for --mod-config keeps the path as written (#65)', async ($, on) => {
+    const files = { [CURL_SCRIPT]: CCRIG_SCRIPT, [CURL_CONFIG]: '{"thresholds":{"usage":{"warn":70}}}' }
+    const { seen } = setup(on, { settings: CURL, files, modConfig })
+    await start($)
+    await measure($, 72)
+    expect(seen.toasts.length).toBe(1)
+  })
+}
 
 const OTHER_TOOL = { [CURL_SCRIPT]: '#!/usr/bin/env node\nconsole.log(\'my own bar\')' }
 for (const [name, settings, files] of [['an npm install', WIRED, undefined], ['a wired script that is gone', CURL, undefined], ['another tool\'s statusline.js', CURL, OTHER_TOOL]] as const) {

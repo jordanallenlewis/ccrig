@@ -16,7 +16,7 @@ import type { Span, Seg, Usage, RateLimit, ModState } from './lib'
 import {
   CHANGES_BAR, COLOR, HELP, USAGE_PLANS, alertFor, alertKey, ansiToSpans, classicResult, cliArgs, configFrom,
   crossings, detectWiring, fmtReset, liveLimits, nativeSegments, nodeFromSettings, packLines,
-  parseLook, parseRigOutput, plainText, resumeCommand, splitArgs, isCcrigScript, standaloneConfig, statusInput, summaryLine, usageSeg, useClock, useDateParts,
+  parseLook, parseRigOutput, plainText, resumeCommand, splitArgs, isCcrigScript, parseConfigPath, standaloneConfig, statusInput, summaryLine, usageSeg, useClock, useDateParts,
   windowLabel, withFable, xterm256,
 } from './lib'
 
@@ -199,6 +199,18 @@ async function learnSession($: EngineInterface) {
     // CCRig's, so a stale settings.json or another tool's statusline.js never gets a config written beside it
     const beside = read ? standaloneConfig(read, await homeDir($)) : null
     modConfig = beside && (await $.fs.exists(beside.script)) && isCcrigScript(await $.fs.read(beside.script)) ? beside.config : null
+    if (modConfig) {
+      // the bar runs from the script's real path (a symlink is followed), so its config can sit elsewhere: ask
+      // statusline.js which file it reads. An older copy that does not know the flag leaves the path as written.
+      const named = modConfig
+      modConfig = null
+      try {
+        const out = await runCcrig($, ['--mod-config'], { env: { CCRIG_HOST: 'mod', CCRIG_PURE: '1', CCRIG_MOD_CONFIG: named }, timeoutMs: 15000 })
+        modConfig = (out.exitCode === 0 ? parseConfigPath(out.stdout) : null) ?? named
+      } catch {
+        modConfig = named
+      }
+    }
   } catch {
     modConfig = null
   }

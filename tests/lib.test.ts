@@ -3,7 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import {
   alertFor, alertKey, ansiToSpans, classicResult, cliArgs, configFrom, crossings, detectWiring,
   displayModel, fmtDayMonth, fmtReset, localeDateParts, nativeSegments, nodeFromSettings, packLines, parseLook, parseRigOutput, plainText,
-  resumeCommand, splitArgs, isCcrigScript, standaloneConfig, statusInput, summaryLine, thresholdsFrom, useClock, useDateParts, withFable, xterm256, DEFAULT_THRESHOLDS,
+  resumeCommand, splitArgs, isCcrigScript, parseConfigPath, standaloneConfig, statusInput, summaryLine, thresholdsFrom, useClock, useDateParts, withFable, xterm256, DEFAULT_THRESHOLDS,
 } from '../hooks/lib'
 
 const NOW = Date.UTC(2026, 9, 1, 15, 0, 0)
@@ -423,4 +423,10 @@ test('the Fable window from the render state joins the usage windows', () => {
 test('/ccrig update checks for a newer CCRig', () => {
   expect(cliArgs('update', [])).toEqual({ argv: ['check-update'] })
   expect('error' in cliArgs('update', ['now'])).toBe(true)
+})
+
+test('parseConfigPath takes only an absolute path to a statusline.config.json (#65)', () => {
+  expect(parseConfigPath('{"config":"/a/b/statusline.config.json"}')).toBe('/a/b/statusline.config.json')
+  expect(parseConfigPath(JSON.stringify({ config: 'C:\\a\\statusline.config.json' }))).toBe('C:\\a\\statusline.config.json')
+  for (const bad of ['', 'nope', '[]', '{}', '{"config":5}', '{"config":"rel/statusline.config.json"}', '{"config":"/a/other.json"}']) expect(parseConfigPath(bad)).toBe(null)
 })

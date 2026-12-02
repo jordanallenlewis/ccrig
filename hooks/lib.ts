@@ -581,6 +581,15 @@ export function standaloneConfig(settings: unknown, home: string): { script: str
   return null
 }
 
+// What `statusline.js --mod-config` prints: the config file the bar reads and writes, symlinks resolved. Only an
+// absolute path to a statusline.config.json counts; anything else is null.
+export function parseConfigPath(stdout: string): string | null {
+  let o: unknown
+  try { o = JSON.parse(stdout) } catch { return null }
+  const c = o && typeof o === 'object' ? (o as { config?: unknown }).config : null
+  return typeof c === 'string' && /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(c) && /[\\/]statusline\.config\.json$/.test(c) ? c : null
+}
+
 // another tool's status line can be named statusline.js too: only a CCRig copy reads a config beside it
 export function isCcrigScript(text: string): boolean {
   return /\bccrig\b/i.test(text) && text.includes('statusline.config.json')
