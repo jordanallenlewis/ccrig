@@ -3493,7 +3493,8 @@ test('mod host: --mod-config names the file the run reads and writes, through a 
   assert.strictEqual(ask(bin), path.join(sb.home, '.ccrig', 'statusline.config.json'));
   // a script directly inside a node_modules folder is beside its config for the mod, as it is for the bar
   const nm = path.join(sb.dir, 'node_modules'); fs.mkdirSync(nm); scriptCopy(nm);
-  assert.strictEqual(ask(nm), path.join(nm, 'statusline.config.json'));
+  assert.strictEqual(fs.realpathSync(path.dirname(ask(nm))), fs.realpathSync(nm));
+  assert.strictEqual(path.basename(ask(nm)), 'statusline.config.json');
 });
 
 test('mod host: CCRIG_MOD_CONFIG counts only as an absolute path to a statusline.config.json, and only for the mod (#65)', () => {
