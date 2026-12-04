@@ -159,7 +159,7 @@ async function runCcrig($: EngineInterface, args: string[], init: { stdin?: stri
 // statusline.js reads and writes the config the wired status line reads, so /ccrig mode, the toasts
 // and the band follow the same settings as the bar
 function withModConfig<T extends { env?: Record<string, string> }>(init: T): T {
-  return modConfig ? { ...init, env: { ...init.env, CCRIG_MOD_CONFIG: modConfig } } : init
+  return modConfig && !init.env?.CCRIG_MOD_CONFIG ? { ...init, env: { ...init.env, CCRIG_MOD_CONFIG: modConfig } } : init
 }
 
 async function homeDir($: EngineInterface): Promise<string> {
@@ -198,19 +198,20 @@ async function learnSession($: EngineInterface) {
     // a wired standalone copy keeps its config beside it; only while that script is still there and is
     // CCRig's, so a stale settings.json or another tool's statusline.js never gets a config written beside it
     const beside = read ? standaloneConfig(read, await homeDir($)) : null
-    modConfig = beside && (await $.fs.exists(beside.script)) && isCcrigScript(await $.fs.read(beside.script)) ? beside.config : null
-    if (modConfig) {
-      // the bar runs from the script's real path (a symlink is followed), so its config can sit elsewhere: ask
-      // statusline.js which file it reads. An older copy that does not know the flag leaves the path as written.
-      const named = modConfig
-      modConfig = null
+    const wired = beside && (await $.fs.exists(beside.script)) && isCcrigScript(await $.fs.read(beside.script)) ? beside.config : null
+    let next = wired
+    if (wired) {
+      // the bar runs from the script's real path (a symlink is followed), so its config can sit elsewhere. Ask
+      // the plugin's bundled statusline.js (runCcrig always runs that one, not the wired copy) which file the
+      // bar reads; the answer is a path computed from the wired script. An older bundle that does not know the
+      // flag leaves the path as written. modConfig is set once, after the await, so no render in between sees a
+      // half-decided path; the named path is passed in the env and wins over any earlier modConfig.
       try {
-        const out = await runCcrig($, ['--mod-config'], { env: { CCRIG_HOST: 'mod', CCRIG_PURE: '1', CCRIG_MOD_CONFIG: named }, timeoutMs: 15000 })
-        modConfig = (out.exitCode === 0 ? parseConfigPath(out.stdout) : null) ?? named
-      } catch {
-        modConfig = named
-      }
+        const out = await runCcrig($, ['--mod-config'], { env: { CCRIG_HOST: 'mod', CCRIG_PURE: '1', CCRIG_MOD_CONFIG: wired }, timeoutMs: 15000 })
+        next = (out.exitCode === 0 ? parseConfigPath(out.stdout) : null) ?? next
+      } catch {}
     }
+    modConfig = next
   } catch {
     modConfig = null
   }
