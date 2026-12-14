@@ -803,11 +803,24 @@ test('--config toggles a segment and saves valid JSON', () => {
 // git segment
 // ===========================================================================
 const HAS_GIT = spawnSync('git', ['--version']).status === 0;
+// Git for the tests reads only its own throwaway global config (a test identity, set here and nowhere
+// else): a developer's own ~/.gitconfig, commit hooks and identity variables never reach these repos.
+let GIT_TEST_ENV = null;
+function gitTestEnv() {
+  if (GIT_TEST_ENV) return GIT_TEST_ENV;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccrig-gitcfg-'));
+  const cfg = path.join(dir, 'gitconfig');
+  fs.writeFileSync(cfg, '[user]\n\tname = ccrig test\n\temail = ccrig-test@example.invalid\n[commit]\n\tgpgsign = false\n[init]\n\tdefaultBranch = main\n');
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: cfg, GIT_CONFIG_NOSYSTEM: '1' };
+  for (const k of Object.keys(env)) if (/^GIT_(AUTHOR|COMMITTER)_/.test(k)) delete env[k];
+  process.on('exit', () => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} });
+  return (GIT_TEST_ENV = env);
+}
 test('git: branch, dirty count, and ahead-of-upstream render', { skip: !HAS_GIT && 'git is not installed' }, () => {
   const sb = sandbox();
   const bare = path.join(sb.dir, 'bare.git');
   const work = path.join(sb.dir, 'work');
-  const g = (args, cwd) => spawnSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+  const g = (args, cwd) => spawnSync('git', args, { cwd, encoding: 'utf8', env: gitTestEnv() });
   g(['init', '--bare', bare], sb.dir);
   g(['clone', bare, work], sb.dir);
   fs.writeFileSync(path.join(work, 'a.txt'), '1');
@@ -4381,10 +4394,10 @@ test('perf: during a turn the render reads only what was appended to the transcr
 test('perf: a warn-band checkpoint reads HEAD from .git and dirty from the git cache, starting no git', { skip: !HAS_GIT && 'git is not installed' }, () => {
   const sb = sandbox();
   const repo = path.join(sb.dir, 'repo'); fs.mkdirSync(repo);
-  const g = (args, cwd = repo) => spawnSync('git', args, { cwd, encoding: 'utf8' });
+  const g = (args, cwd = repo) => spawnSync('git', args, { cwd, encoding: 'utf8', env: gitTestEnv() });
   g(['init', '-q']);
   fs.writeFileSync(path.join(repo, 'a.txt'), 'x');
-  g(['add', '.']); g(['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'one']);
+  g(['add', '.']); g(['commit', '-qm', 'one']);
   g(['pack-refs', '--all']);                                  // the branch now lives only in packed-refs
   fs.writeFileSync(path.join(repo, 'new.txt'), 'untracked');  // and the tree is dirty
   const head = g(['rev-parse', 'HEAD']).stdout.trim();
@@ -4418,9 +4431,9 @@ test('perf: a warn-band checkpoint reads HEAD from .git and dirty from the git c
 test('REGRESSION: ccrig --name leaves the repository clean and still labels the board', { skip: !HAS_GIT && 'git is not installed' }, () => {
   const { sb, script, env } = boardBox();
   const repo = path.join(sb.dir, 'named'); fs.mkdirSync(repo);
-  const g = (args) => spawnSync('git', args, { cwd: repo, encoding: 'utf8' });
+  const g = (args) => spawnSync('git', args, { cwd: repo, encoding: 'utf8', env: gitTestEnv() });
   g(['init', '-q']); fs.writeFileSync(path.join(repo, 'a.txt'), 'x'); g(['add', '.']);
-  g(['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'one']);
+  g(['commit', '-qm', 'one']);
   const r = spawnSync(NODE, [script, '--name', 'billing'], { cwd: repo, encoding: 'utf8', env: { ...process.env, ...env, USERPROFILE: sb.home, CCBSL_NO_ACT: '1' } });
   assert.strictEqual(r.status, 0, r.stdout);
   assert.strictEqual(g(['status', '--porcelain']).stdout, '', 'the repo stays clean (the bar showed ●1 for its own file)');
