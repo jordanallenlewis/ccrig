@@ -136,6 +136,11 @@ turns `[Unreleased]` into the dated section, runs `npm test` and the self-test (
 bump), commits, tags, and pushes the commit and tag in one atomic push. The marketplace pin on `main`
 therefore never names a tag that does not exist yet.
 
+When the version bump goes through a pull request instead (for example because `main` is protected), the
+tag comes only after that PR is merged, and it is created from the merge commit on `main`. Nobody tags,
+creates a GitHub Release or runs `npm publish` from the PR branch or before the merge; the tag is what
+starts publishing, so it is the last step.
+
 The tag starts `.github/workflows/release.yml`: tests on macOS, Windows and Linux (Node 18 and 22, plus
 the packaged smoke test), the mod suite, and a check that the tag is on `main` and matches every
 manifest. Then two independent jobs run, each safe to re-run:
