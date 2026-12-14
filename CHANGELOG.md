@@ -11,6 +11,8 @@ In-progress work lives under `[Unreleased]` until it's cut.
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-14
+
 ### Fixed
 - A status line wired through a symlink (a dotfiles setup, or a link into an npm install) now keeps one config for the bar and the Claude Code mod. The mod named the config beside the link, while the bar runs from the real script and reads the file beside that (or `~/.ccrig` for an npm install), so a setting saved in one place was not seen in the other. The mod now asks `statusline.js` which file it reads (`--mod-config`) instead of guessing from the path in `settings.json`, so the bar and the mod read and write the same file. A script placed directly inside a `node_modules` folder is treated the same way by both (#65).
 - Beside a status line from the curl install (or any standalone copy of `statusline.js` that `ccrig init` wired), the Claude Code mod now reads and writes the `statusline.config.json` next to that copy, the file the bar reads. The toasts, the band alert, `/ccrig` and `band: always` used to follow `~/.ccrig/statusline.config.json` instead, so a `style`, `resetStyle` or `thresholds` change showed on the bar and not in the mod, and `/ccrig mode` changed a file the bar never read. A setting you saved with `/ccrig` beside a curl install before this fix sits in `~/.ccrig/statusline.config.json`; copy it into the file beside the script to keep it. An npm install keeps `~/.ccrig`, and another tool's `statusline.js` is left alone (#65).
