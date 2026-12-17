@@ -1,9 +1,9 @@
 name: ci-rerun
 
-# One automatic retry for a main run that failed only because a hosted runner was never acquired
+# Automatic retries for a main run that failed only because a hosted runner was never acquired
 # (a job cancelled with zero steps, e.g. "The job was not acquired by Runner of type hosted even
 # after multiple attempts"). The retry reruns those same jobs, so every test still runs; a job that
-# started and failed is never retried, and a run is retried once at most (attempt 1 only).
+# started and failed is never retried, and a run is retried at most twice (attempts 1 and 2).
 on:
   workflow_run:
     workflows: [ci]
@@ -19,7 +19,7 @@ jobs:
     if: >-
       github.event.workflow_run.conclusion == 'failure' &&
       github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.run_attempt == 1
+      github.event.workflow_run.run_attempt <= 2
     runs-on: ubuntu-latest
     steps:
       - name: Rerun when every unfinished job never started
