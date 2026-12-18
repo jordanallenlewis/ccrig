@@ -11,6 +11,9 @@ In-progress work lives under `[Unreleased]` until it's cut.
 
 ## [Unreleased]
 
+### Fixed
+- The status line no longer loses the end of its widest lines. Claude Code cuts any line wider than the terminal minus four columns with `…`, and CCRig drew up to the terminal minus one, so the weekly reset time lost its last characters at 68 and 142 columns, and the rule across the top was always cut. The bar now keeps those four columns free (plus twice `statusLine.padding` when you set one, read from `settings.json` at most once a minute), then `reserveCols` on top. The Claude Code mod's band keeps its own width (#82).
+
 ## [1.11.0] - 2026-12-14
 
 ### Fixed

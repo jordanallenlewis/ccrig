@@ -3909,7 +3909,7 @@ test('refined: a rule line sets the bar apart, spanning the width', () => {
   const sb = sandbox();
   const lines = strip(render(fullInput(), { env: R_ENV(sb) }).out).split('\n');
   assert.match(lines[0], /^▾ ccrig ─+$/, 'first line is the rule, marked as a foldable section');
-  assert.strictEqual(lines[0].length, 119, 'rule spans COLUMNS minus reserveCols');
+  assert.strictEqual(lines[0].length, 115, 'rule spans COLUMNS minus the 4 columns Claude Code keeps and reserveCols');
   assert.ok(lines.length >= 2 && !/─{4}/.test(lines[1]), 'segments follow the rule');
 });
 
@@ -3939,9 +3939,9 @@ test('refined: no line ever runs past the terminal, at any width', () => {
 
 test('refined: meters share one size, and the group stays on one line when it can', () => {
   const sb = sandbox();
-  const narrow = strip(render(fullInput(), { env: R_ENV(sb), cols: '50' }).out);
+  const narrow = strip(render(fullInput(), { env: R_ENV(sb), cols: '54' }).out); // 54 columns: 49 drawn, as 50 was before the 4 Claude Code keeps
   const meterLine = narrow.split('\n').find((l) => /ctx/.test(l));
-  assert.ok(/5h/.test(meterLine) && /7d/.test(meterLine), 'the three meters share a line at 50 cols: ' + narrow);
+  assert.ok(/5h/.test(meterLine) && /7d/.test(meterLine), 'the three meters share a line at 49 cells: ' + narrow);
   assert.ok(!/━/.test(meterLine), 'one size for all: no full meter beside a shrunken one');
   const wide = strip(render(fullInput(), { env: R_ENV(sb), cols: '120' }).out).split('\n');
   assert.ok(wide.some((l) => /ctx .*session .*weekly/.test(l)), 'ctx, session and weekly together at 120: ' + wide.join(' / '));
@@ -4176,12 +4176,12 @@ test('refined: the mod host still gets one plain string per segment', () => {
 test('refined: the limit alert shrinks to fit a narrow terminal instead of being cut', () => {
   const sb = sandbox();
   const input = fullInput({ rate_limits: { five_hour: { used_percentage: 96, resets_at: R_NOW() + 900 } } });
-  for (const cols of ['40', '36']) {
+  for (const cols of ['44', '40']) { // drawn at 39 and 35 cells
     const lines = strip(render(input, { env: R_ENV(sb), cols }).out).split('\n');
     assert.strictEqual(lines[lines.length - 1], '▲ limit imminent · claude --resume', `@${cols}: ` + lines.join(' / '));
   }
-  const tiny = strip(render(input, { env: R_ENV(sb), cols: '20' }).out).split('\n');
-  assert.strictEqual(tiny[tiny.length - 1], '▲ limit imminent', 'the head alone at 20 cols');
+  const tiny = strip(render(input, { env: R_ENV(sb), cols: '24' }).out).split('\n');
+  assert.strictEqual(tiny[tiny.length - 1], '▲ limit imminent', 'the head alone at 19 cells');
 });
 
 test('refined: rule:false puts a fold glyph on the first line, tinted by the nearest limit', () => {
@@ -4812,4 +4812,34 @@ test('quota-resume hook is wired with the guardian from Claude Code 2.1.234, not
   const o = JSON.parse(fs.readFileSync(path.join(old.cfg, 'settings.json'), 'utf8'));
   assert.ok(!hasSlug(o, 'Notification', 'quota-resume'), 'an older Claude Code never gets it');
   assert.ok(hasSlug(o, 'Stop', 'stop'), 'the rest of the guardian is wired');
+});
+
+// Claude Code cuts any status line wider than COLUMNS - 4 with an ellipsis (plus twice statusLine.padding)
+const cellsOf = (s) => [...strip(s)].length; // the fixture draws only one-cell glyphs
+for (const style of ['refined', 'classic']) {
+  test(`REGRESSION: the ${style} bar keeps 4 columns free so Claude Code never cuts its last cells`, () => {
+    const sb = sandbox();
+    for (const cols of ['60', '68', '80', '120', '142']) {
+      const out = render(fullInput(), { env: R_ENV(sb, { CCRIG_STYLE: style }), cols }).out;
+      for (const line of out.split('\n')) assert.ok(cellsOf(line) <= Number(cols) - 4, `${style} @${cols}: ${cellsOf(line)} cells in "${strip(line)}"`);
+    }
+  });
+}
+
+test('REGRESSION: statusLine.padding narrows the bar by twice that much more', () => {
+  const sb = sandbox();
+  fs.writeFileSync(path.join(sb.cfg, 'settings.json'), JSON.stringify({ statusLine: { type: 'command', command: 'x', padding: 2 } }));
+  const out = render(fullInput(), { env: R_ENV(sb), cols: '120' }).out;
+  for (const line of out.split('\n')) assert.ok(cellsOf(line) <= 112, `${cellsOf(line)} cells`);
+  assert.ok(out.split('\n').some((l) => cellsOf(l) > 100), 'the rule still spans what is left');
+  const sb2 = sandbox();
+  fs.writeFileSync(path.join(sb2.cfg, 'settings.json'), JSON.stringify({ statusLine: { padding: 'wide' } }));
+  const out2 = render(fullInput(), { env: R_ENV(sb2), cols: '120' }).out;
+  assert.strictEqual(cellsOf(out2.split('\n')[0]), 115, 'a padding that is not a number counts as none');
+});
+
+test('the mod band keeps its own width: only the status line host keeps the 4 columns', () => {
+  const sb = sandbox();
+  const r = JSON.parse(render(baseInput({ session_id: 'mod-w' }), { env: { CLAUDE_CONFIG_DIR: sb.cfg, HOME: sb.home, CCRIG_HOST: 'mod' }, cols: '120' }).out);
+  assert.strictEqual(r.width, 119);
 });

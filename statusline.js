@@ -587,6 +587,28 @@ function truncFolder(f, max) {
   return '…' + kept.join('');
 }
 
+// Claude Code cuts any status line wider than COLUMNS - 4 with an ellipsis (it keeps two columns of spacing on each
+// side), and `statusLine.padding` adds that many columns on each side again. The status line host keeps all of it
+// free; the mod draws its own band and keeps only reserveCols.
+// The padding is read from settings.json at most once a minute (kept in the cache dir, keyed by the config dir), so a
+// healthy render still never opens that file.
+let HOST_PAD = null;
+function statusLinePadding() {
+  if (HOST_PAD != null) return HOST_PAD;
+  const f = path.join(cacheDir(), 'ccsl-pad.json'), now = Date.now();
+  try {
+    const o = JSON.parse(fs.readFileSync(f, 'utf8'));
+    if (o && o.key === CFG && o.at <= now && now - o.at < 60000 && Number.isInteger(o.pad) && o.pad >= 0) return (HOST_PAD = o.pad);
+  } catch {}
+  const sl = settingsVal('statusLine');
+  const n = isPlainObject(sl) ? Number(sl.padding) : 0;
+  const pad = Number.isFinite(n) && n > 0 ? Math.min(20, Math.floor(n)) : 0;
+  try { fs.writeFileSync(f, JSON.stringify({ key: CFG, at: now, pad }), { mode: 0o600 }); } catch {}
+  return (HOST_PAD = pad);
+}
+function hostMargin() { return MOD_HOST ? 0 : 4 + 2 * statusLinePadding(); }
+function drawWidth() { return Math.max(1, getWidth() - hostMargin() - CONFIG.reserveCols); }
+
 function nowSec() { return Math.floor(Date.now() / 1000); }
 // a window is still counting against you only while its reset is in the future;
 // a reset in the past means the window already refreshed (fresh numbers arrive on
@@ -3979,7 +4001,7 @@ function runOptions() {
   o += '  reinjectOnCompact:    ' + JSON.stringify(CONFIG.reinjectOnCompact) + '   re-include a rules file after a compaction (true = CLAUDE.md)\n';
   o += '  autoUpdate:           ' + (CONFIG.autoUpdate === true) + '   install new releases from the daily check\n';
   o += '  updatePubkey:         ' + (updatePubkey() ? 'pinned (signed updates required)' : 'none (TLS-only)') + '\n';
-  o += '  reserveCols:          ' + CONFIG.reserveCols + '   columns kept free at the right edge\n';
+  o += '  reserveCols:          ' + CONFIG.reserveCols + '   columns kept free at the right edge, on top of the ' + hostMargin() + ' Claude Code keeps\n';
   o += '  color:                ' + (JSON.stringify(CONFIG.color) === JSON.stringify(DEFAULTS.color) ? 'defaults' : 'custom') + '   ANSI color numbers per role (see the example config)\n';
   o += '\nchange it:\n';
   o += '  in a Claude Code session:   /statusline-config\n';
@@ -5276,7 +5298,7 @@ if (!argv.includes('--config')) {
     if (!MOD_HOST) { rememberCcVersion(input.version); if (process.platform === 'win32') markRendered(); }
     // the mod lays the segments out itself, so it can wrap them to the band and color them natively
     if (MOD_HOST) {
-      const w = getWidth() - CONFIG.reserveCols;
+      const w = drawWidth();
       const r = collectItems(input, w);
       const segs = isCollapsed() ? collapsedSummary(r, w, false) : r.items.map((it) => it.v[0]);
       // `lines`: the bar already laid out for this width (groups, compact forms, '…' cuts), so the band
@@ -5285,7 +5307,7 @@ if (!argv.includes('--config')) {
       const lines = isCollapsed() ? segs : isRefined() ? layoutItems(r.items, w) : wrapSegments(segs, w).split('\n').filter(Boolean);
       writeModMarker(input);
       writeOut(JSON.stringify({ v: VERSION, segments: segs, widths: segs.map(dispWidth), sep: dispWidth(SEP), lines, width: w, state: modState(input) }));
-    } else writeOut(render(input, getWidth() - CONFIG.reserveCols));
+    } else writeOut(render(input, drawWidth()));
   } catch (e) {
     // the status line must never die silently: leave a trail and a next step
     try { fs.writeFileSync(path.join(CFG, 'statusline-error.log'), new Date().toISOString() + '\n' + (e.stack || e.message) + '\n'); } catch {}
