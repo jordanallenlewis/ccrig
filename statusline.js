@@ -587,6 +587,29 @@ function truncFolder(f, max) {
   return '…' + kept.join('');
 }
 
+// Claude Code cuts any status line wider than COLUMNS - 4 with an ellipsis (it keeps two columns of spacing on each
+// side), and `statusLine.padding` adds that many columns on each side again. The status line host keeps all of it
+// free; the mod draws its own band and keeps only reserveCols.
+// The padding is read from settings.json at most once a minute. It rides in the locale cache file the render reads
+// anyway, so a healthy render opens neither settings.json nor one more file.
+let HOST_PAD = null;
+function statusLinePadding() {
+  if (HOST_PAD != null) return HOST_PAD;
+  const now = Date.now(), o = readLocaleCache();
+  if (o && o.padKey === CFG && Number.isInteger(o.pad) && o.pad >= 0 && o.padAt <= now && now - o.padAt < 60000) return (HOST_PAD = o.pad);
+  const sl = settingsVal('statusLine');
+  const n = isPlainObject(sl) ? Number(sl.padding) : 0;
+  const pad = Number.isFinite(n) && n > 0 ? Math.min(20, Math.floor(n)) : 0;
+  // keep the rest of the file as it is (a missing or foreign file is left for localeInfo to write)
+  if (o && Array.isArray(o.days)) {
+    const next = { ...o, pad, padAt: now, padKey: CFG };
+    try { fs.writeFileSync(localeCacheFile(), JSON.stringify(next), { mode: 0o600 }); LOCALE_RAW = next; } catch {}
+  }
+  return (HOST_PAD = pad);
+}
+function hostMargin() { return MOD_HOST ? 0 : 4 + 2 * statusLinePadding(); }
+function drawWidth() { return Math.max(1, getWidth() - hostMargin() - CONFIG.reserveCols); }
+
 function nowSec() { return Math.floor(Date.now() / 1000); }
 // a window is still counting against you only while its reset is in the future;
 // a reset in the past means the window already refreshed (fresh numbers arrive on
@@ -685,17 +708,26 @@ function timeLocale(env, platform) {
 // for a day, keyed by every variable ICU or timeLocale reads (Windows takes the locale from the system, so the day is the key).
 let LOCALE_INFO = null;
 const WEEKDAYS_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+let LOCALE_RAW; // the cache file as read once per process (undefined = not read yet, null = unreadable)
+function localeCacheFile() { return path.join(cacheDir(), 'ccsl-locale.json'); }
+function readLocaleCache() {
+  if (LOCALE_RAW === undefined) { try { LOCALE_RAW = JSON.parse(fs.readFileSync(localeCacheFile(), 'utf8')); } catch { LOCALE_RAW = null; } }
+  return LOCALE_RAW;
+}
 function localeInfo() {
   if (LOCALE_INFO) return LOCALE_INFO;
   // an empty variable is not an unset one to ICU (LC_ALL= gives the root locale), so the key tells them apart
   const key = ['LC_ALL', 'LC_TIME', 'LC_MESSAGES', 'LANG', 'LANGUAGE'].map((k) => (process.env[k] === undefined ? '-' : '=' + process.env[k])).join('|');
-  const f = path.join(cacheDir(), 'ccsl-locale.json'), now = Date.now();
+  const f = localeCacheFile(), now = Date.now();
   try {
-    const o = JSON.parse(fs.readFileSync(f, 'utf8'));
+    const o = readLocaleCache();
     if (o && o.key === key && o.at <= now && now - o.at < 86400000 && Array.isArray(o.days) && o.days.length === 7 && o.days.every((x) => typeof x === 'string' && x) && validDateParts(o.date)) return (LOCALE_INFO = o);
   } catch {}
   // a cache written before the date layout existed is rebuilt, never read as month/day
   const o = { key, at: now, h24: false, days: WEEKDAYS_EN.slice(), date: { ...DATE_MD } };
+  const prev = readLocaleCache(); // the padding note rides along into a rebuilt file
+  if (prev && prev.padKey === CFG && Number.isInteger(prev.pad)) { o.pad = prev.pad; o.padAt = prev.padAt; o.padKey = CFG; }
+  else if (HOST_PAD != null) { o.pad = HOST_PAD; o.padAt = now; o.padKey = CFG; }
   try {
     const loc = timeLocale(process.env, process.platform);
     const hc = new Intl.DateTimeFormat(loc, { hour: 'numeric' }).resolvedOptions().hourCycle;
@@ -3979,7 +4011,7 @@ function runOptions() {
   o += '  reinjectOnCompact:    ' + JSON.stringify(CONFIG.reinjectOnCompact) + '   re-include a rules file after a compaction (true = CLAUDE.md)\n';
   o += '  autoUpdate:           ' + (CONFIG.autoUpdate === true) + '   install new releases from the daily check\n';
   o += '  updatePubkey:         ' + (updatePubkey() ? 'pinned (signed updates required)' : 'none (TLS-only)') + '\n';
-  o += '  reserveCols:          ' + CONFIG.reserveCols + '   columns kept free at the right edge\n';
+  o += '  reserveCols:          ' + CONFIG.reserveCols + '   columns kept free at the right edge, on top of the ' + hostMargin() + ' Claude Code keeps\n';
   o += '  color:                ' + (JSON.stringify(CONFIG.color) === JSON.stringify(DEFAULTS.color) ? 'defaults' : 'custom') + '   ANSI color numbers per role (see the example config)\n';
   o += '\nchange it:\n';
   o += '  in a Claude Code session:   /statusline-config\n';
@@ -5276,7 +5308,7 @@ if (!argv.includes('--config')) {
     if (!MOD_HOST) { rememberCcVersion(input.version); if (process.platform === 'win32') markRendered(); }
     // the mod lays the segments out itself, so it can wrap them to the band and color them natively
     if (MOD_HOST) {
-      const w = getWidth() - CONFIG.reserveCols;
+      const w = drawWidth();
       const r = collectItems(input, w);
       const segs = isCollapsed() ? collapsedSummary(r, w, false) : r.items.map((it) => it.v[0]);
       // `lines`: the bar already laid out for this width (groups, compact forms, '…' cuts), so the band
@@ -5285,7 +5317,7 @@ if (!argv.includes('--config')) {
       const lines = isCollapsed() ? segs : isRefined() ? layoutItems(r.items, w) : wrapSegments(segs, w).split('\n').filter(Boolean);
       writeModMarker(input);
       writeOut(JSON.stringify({ v: VERSION, segments: segs, widths: segs.map(dispWidth), sep: dispWidth(SEP), lines, width: w, state: modState(input) }));
-    } else writeOut(render(input, getWidth() - CONFIG.reserveCols));
+    } else writeOut(render(input, drawWidth()));
   } catch (e) {
     // the status line must never die silently: leave a trail and a next step
     try { fs.writeFileSync(path.join(CFG, 'statusline-error.log'), new Date().toISOString() + '\n' + (e.stack || e.message) + '\n'); } catch {}
