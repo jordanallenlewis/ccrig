@@ -4843,3 +4843,21 @@ test('the mod band keeps its own width: only the status line host keeps the 4 co
   const r = JSON.parse(render(baseInput({ session_id: 'mod-w' }), { env: { CLAUDE_CONFIG_DIR: sb.cfg, HOME: sb.home, CCRIG_HOST: 'mod' }, cols: '120' }).out);
   assert.strictEqual(r.width, 119);
 });
+
+test('the padding note shares the locale cache without breaking it, and a rebuilt cache keeps it', () => {
+  const sb = sandbox();
+  fs.writeFileSync(path.join(sb.cfg, 'settings.json'), JSON.stringify({ statusLine: { padding: 1 } }));
+  const tmp = path.join(sb.dir, 'tmp'); fs.mkdirSync(tmp);
+  const env = R_ENV(sb, { TMPDIR: tmp, TEMP: tmp, TMP: tmp });
+  render(fullInput(), { env }); render(fullInput(), { env });
+  const own = fs.readdirSync(tmp).find((n) => n.startsWith('ccrig-'));
+  const file = path.join(tmp, own || '-', 'ccsl-locale.json');
+  assert.ok(fs.existsSync(file), 'the locale cache exists');
+  const o = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.strictEqual(o.pad, 1);
+  assert.strictEqual(o.days.length, 7, 'the locale answer is still there');
+  fs.writeFileSync(file, JSON.stringify({ ...o, at: 1 })); // a day-old locale answer is rebuilt
+  render(fullInput(), { env });
+  const o2 = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.ok(o2.at > 1 && o2.pad === 1 && o2.padAt === o.padAt, 'rebuilt, padding note kept as it was');
+});
