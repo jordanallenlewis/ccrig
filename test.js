@@ -207,6 +207,29 @@ test('context falls back to the transcript tail when context_window is absent', 
   assert.match(out, /ctx .*20%/); // 200002 of 1M
 });
 
+test('the transcript fallback measures against the auto-compact window Claude Code last reported', () => {
+  const sb = sandbox();
+  const tp = path.join(sb.dir, 'transcript.jsonl');
+  fs.writeFileSync(tp, [
+    JSON.stringify({ type: 'user' }),
+    JSON.stringify({ type: 'assistant', message: { usage: { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 300000 } } }),
+  ].join('\n') + '\n');
+  const env = { CLAUDE_CONFIG_DIR: sb.cfg, HOME: sb.home };
+  const now = Math.floor(Date.now() / 1000);
+  const rate_limits = { five_hour: { used_percentage: 10, resets_at: now + 3600 }, seven_day: { used_percentage: 20, resets_at: now + 4 * 86400 } };
+  const mk = (sid, cw) => ({ session_id: sid, model: { id: 'claude-opus-5-5[1m]', display_name: 'Opus 5.5' }, transcript_path: tp, rate_limits,
+    context_window: Object.assign({ context_window_size: 1000000 }, cw) });
+  // Claude Code reports 75% = 300K of a 400K auto-compact window; the bar remembers that window for this session
+  assert.match(strip(render(mk('ctx-win-1', { used_percentage: 75, total_input_tokens: 300000 }), { env }).out), /ctx .*75%/);
+  // a render with no percentage reads the transcript and uses the same scale (300K / 400K), not 30% of 1M
+  assert.match(strip(render(mk('ctx-win-1', { used_percentage: null }), { env }).out), /ctx .*75%/);
+  // another session that never saw a percentage keeps the full-window figure
+  assert.match(strip(render(mk('ctx-win-2', { used_percentage: null }), { env }).out), /ctx .*30%/);
+  // a tiny percentage rounds too coarsely to tell the window: nothing is remembered
+  render(mk('ctx-win-3', { used_percentage: 2, total_input_tokens: 20000 }), { env });
+  assert.match(strip(render(mk('ctx-win-3', { used_percentage: null }), { env }).out), /ctx .*30%/);
+});
+
 test('REGRESSION: after /compact the context bar drops the pre-compaction size when Claude Code sends no percentage', () => {
   const sb = sandbox();
   const tp = path.join(sb.dir, 'transcript.jsonl');

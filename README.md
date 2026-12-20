@@ -95,7 +95,7 @@ The band is shared, so you can build on it. A mod of your own that lists `ccrig`
 - **A rule line** above the bar, so it reads apart from the conversation above it. It turns amber, then red, as a usage window nears its limit
 - **Cache cold**: `cache cold · next reply re-caches 412k` when Claude Code reports that the prompt cache has gone cold and the next reply has to re-process a long conversation. It shows nothing while the cache is warm, and nothing under 100k tokens (`"cacheColdTokens"` changes that; `"show": {"cache": false}` turns it off). It needs Claude Code 2.1.251 or newer, reads only what Claude Code hands the bar, and drops first on a narrow terminal.
 - **Folder, model, effort**: with a `1M` tag on 1M-context models, plus `fast` / `no-think` flags
-- **Context window**: a color-coded meter (green, yellow, red)
+- **Context window**: a color-coded meter (green, yellow, red) of how full the context is against the point where Claude Code auto-compacts, the same figure Claude Code shows. Without that figure, CCRig reads the transcript and uses the compact window Claude Code last reported for the session, or the full window when it has not reported one
 - **Git**: branch, uncommitted count, unpushed/unpulled vs upstream
 - **Billing**: `api` when an API key is billing you per token (`"billing": "always"` under `show` also shows `sub` for a Claude.ai subscription)
 - **Session / weekly usage**: your plan's 5-hour and 7-day windows, each with its reset time

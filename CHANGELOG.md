@@ -12,6 +12,7 @@ In-progress work lives under `[Unreleased]` until it's cut.
 ## [Unreleased]
 
 ### Fixed
+- The context meter keeps Claude Code's scale when it has to read the transcript. Since Claude Code 2.1.336 the context percentage is a share of the auto-compact window, not of the full context window, but the fallback (used when Claude Code sends no percentage, as early in a session or after a resume) divided by the full window, so on a 1M model it could read 30% where Claude Code would say 75%. The bar now remembers the window Claude Code's own figure implies (tokens times 100 over the percentage, once the percentage is 10 or more) in the session's usage samples, and the fallback divides by it; with none known it uses the full window as before. The README and `--doctor` now say what the meter measures (#83).
 - The status line no longer loses the end of its widest lines. Claude Code cuts any line wider than the terminal minus four columns with `…`, and CCRig drew up to the terminal minus one, so the weekly reset time lost its last characters at 68 and 142 columns, and the rule across the top was always cut. The bar now keeps those four columns free (plus twice `statusLine.padding` when you set one, read from `settings.json` at most once a minute), then `reserveCols` on top. The Claude Code mod's band keeps its own width (#82).
 
 ## [1.11.0] - 2026-12-14
