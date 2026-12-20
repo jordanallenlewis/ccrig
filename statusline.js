@@ -1585,7 +1585,7 @@ function sampleLines(sid) {
   SAMPLES = { file, lines };
   return lines;
 }
-function recordSample(sid, sPct, wPct, sReset, wReset) {
+function recordSample(sid, sPct, wPct, sReset, wReset, cwin) {
   if ((CONFIG.forecast === false && cfgAutopilot() !== 'resume') || !sid || !SID_RE.test(sid)) return;
   const now = Math.floor(Date.now() / 1000);
   const file = sampleFile(sid);
@@ -1616,6 +1616,7 @@ function recordSample(sid, sPct, wPct, sReset, wReset) {
   const smp = { t: now, s: sPct == null ? null : Math.round(sPct * 10) / 10, w: wPct == null ? null : Math.round(wPct * 10) / 10 };
   if (sReset != null) smp.rs = sReset;
   if (wReset != null) smp.rw = wReset;
+  if (cwin) smp.cw = cwin;
   lines.push(JSON.stringify(smp));
   if (lines.length > 40) lines = lines.slice(-40);               // rolling window
   try { fs.writeFileSync(file, lines.join('\n') + '\n', { mode: 0o600 }); SAMPLES = { file, lines }; } catch {}
@@ -2367,6 +2368,25 @@ function runDismissUpdate() {
   process.exit(0);
 }
 
+// Since Claude Code 2.1.336, context_window.used_percentage is a share of the auto-compact window, not of
+// context_window_size. When a render sees both the percentage and total_input_tokens, the window they imply is
+// tokens * 100 / percentage. Under 10% the rounded percentage is too coarse to tell it, so nothing is learned.
+function effectiveWindow(input) {
+  const cw = input && input.context_window;
+  if (!cw) return null;
+  const pct = cw.used_percentage, tok = cw.total_input_tokens, full = Number(cw.context_window_size);
+  if (typeof pct !== 'number' || typeof tok !== 'number' || !(pct >= 10) || !(tok > 0)) return null;
+  const w = Math.round((tok * 100) / pct);
+  return Number.isFinite(w) && w > 0 && (!(full > 0) || w <= full * 1.05) ? w : null;
+}
+// the window the last sample of this session recorded (the burn-rate samples are read once per render anyway)
+function rememberedWindow(sid) {
+  if (!sid || !SID_RE.test(sid)) return null;
+  const ls = sampleLines(sid);
+  for (let i = ls.length - 1; i >= 0; i--) { try { const o = JSON.parse(ls[i]); if (o && Number(o.cw) > 0) return Number(o.cw); } catch {} }
+  return null;
+}
+
 // context %: prefer Claude Code's own number, fall back to the transcript tail
 function contextPct(input) {
   const cw = input.context_window;
@@ -2391,7 +2411,10 @@ function contextPct(input) {
         const used = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
         // the session's own window size (Claude Code sends it); the settings default says nothing about THIS session
         const size = cw && Number(cw.context_window_size);
-        const limit = size > 0 ? size : /\[1m\]/i.test((input.model && input.model.id) || '') ? 1000000 : 200000;
+        const full = size > 0 ? size : /\[1m\]/i.test((input.model && input.model.id) || '') ? 1000000 : 200000;
+        // the share Claude Code shows is of its auto-compact window: use the one it last reported for this session
+        const eff = rememberedWindow(input.session_id);
+        const limit = eff && eff <= full * 1.05 ? eff : full;
         return Math.min(100, Math.round((used / limit) * 100));
       }
     }
@@ -2646,7 +2669,7 @@ function collectItems(input, width, gitOverride) {
     maybeFetchFable(fableInfo);                    // opt-in: Fable's weekly window, in the background
     writeBoard(input, sPct, sReset, wPct, wReset, ctx, agentInfo.list.length, agentInfo.size); // attention board (opt-in)
     if (sPct != null || wPct != null) {
-      recordSample(input.session_id, sPct, wPct, sReset, wReset); // Feature 3: the burn-rate history (+ resets, for StopFailure)
+      recordSample(input.session_id, sPct, wPct, sReset, wReset, effectiveWindow(input)); // Feature 3: the burn-rate history (+ resets, for StopFailure)
       writeLedger(input, sPct, sReset, wPct, wReset); // Feature 4: publish this profile's usage
     }
   }
@@ -4001,6 +4024,7 @@ function runOptions() {
   for (const n of order) o += '  ' + box(S[n]) + ' ' + n + '\n';
   o += '\nthresholds (percent of the window used):\n';
   o += '  context: green<=' + tc.green + '  yellow<' + tc.yellow + '  red>=' + tc.yellow + '\n';
+  o += '  (ctx is Claude Code\'s own figure: how full the context is against the point where it auto-compacts)\n';
   o += '  usage:   green<=' + tu.green + '  yellow until warn, then red;  warn>=' + (tu.warn != null ? tu.warn : 90) + '  critical>=' + (tu.critical != null ? tu.critical : 98) + '\n';
   o += '\nprofile labels: ' + (Object.keys(labels).length ? JSON.stringify(labels) : '(none set; derived from dir names)') + '\n';
   o += '\nmore:\n';
