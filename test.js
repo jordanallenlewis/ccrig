@@ -798,6 +798,18 @@ test('--demo renders three widths and leaves no side effects', () => {
   assert.ok(!fs.existsSync(path.join(sb.cfg, 'resume-tickets')), 'demo must not write tickets');
 });
 
+test('REGRESSION: --demo draws each width at the width the live bar draws it (4 columns kept for Claude Code, then reserveCols)', () => {
+  const sb = sandbox();
+  const script = scriptCopy(sb.dir);
+  for (const cols of [120, 80, 50]) {
+    const r = run(['--demo', '--cols', String(cols)], { env: { CLAUDE_CONFIG_DIR: sb.cfg, HOME: sb.home }, script });
+    assert.strictEqual(r.code, 0);
+    const lines = strip(r.out).split('\n').filter((l) => l && !l.includes(' cols '));
+    assert.ok(lines.length > 0, cols + ' cols drew nothing');
+    for (const l of lines) assert.ok([...l].length <= cols - 5, cols + ' cols: line is ' + [...l].length + ' wide, over ' + (cols - 5) + ': ' + l);
+  }
+});
+
 test('--selftest passes', () => {
   const r = run(['--selftest']);
   assert.strictEqual(r.code, 0);
