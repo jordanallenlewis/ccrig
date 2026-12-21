@@ -5159,7 +5159,7 @@ if (argv.includes('--demo')) {
   const widths = cols ? [cols] : [120, 80, 50];
   for (const w of widths) {
     process.stdout.write(`\n\x1b[2m── ${w} cols ──\x1b[0m\n`);
-    process.stdout.write(render(demo, w - CONFIG.reserveCols, DEMO_GIT()) + '\n');
+    process.stdout.write(render(demo, Math.max(1, w - hostMargin() - CONFIG.reserveCols), DEMO_GIT()) + '\n');
   }
   process.stdout.write('\n');
   process.exit(0);
