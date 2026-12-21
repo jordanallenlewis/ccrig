@@ -1772,7 +1772,7 @@ function resumeHintSeg(input, sPct, wPct, sReset, wReset, live) {
     const fo = failoverHint();
     const head = cBold(K.red, warnGlyph() + ' limit imminent');
     const full = head + tail + (fo ? c(K.dim, ' · ') + fo : '');
-    return isRefined() ? [full, head + c(K.dim, ' · ') + c(K.yellow, willResume ? 'autopilot armed' : 'claude --resume'), head] : full;
+    return [full, head + c(K.dim, ' · ') + c(K.yellow, willResume ? 'autopilot armed' : 'claude --resume'), head];
   }
   // near but not yet critical: keep a fresh-enough checkpoint + ticket so a wall that
   // arrives WITHOUT a >=critical render (a jump straight from 9x% to the wall, or the last
@@ -1794,7 +1794,7 @@ function resumeHintSeg(input, sPct, wPct, sReset, wReset, live) {
   const saves = cfgAutopilot() !== 'off' && input.session_id && SID_RE.test(input.session_id);
   const head = cBold(K.red, warnGlyph() + ' near limit');
   const full = head + c(K.dim, saves ? ': auto-saved, resume with ' : ': resume with ') + c(K.yellow, 'claude --continue');
-  return isRefined() ? [full, head + c(K.dim, ' · ') + c(K.yellow, 'claude --continue'), head] : full;
+  return [full, head + c(K.dim, ' · ') + c(K.yellow, 'claude --continue'), head];
 }
 
 // Feature 3: predictive burn-rate ETA + pace verdict, from the sample ring buffer.
@@ -2775,11 +2775,16 @@ function collapsedSummary(r, width, withFill) {
   }
   return out;
 }
+// classic look: each segment at its widest form that fits the line, else its last form cut with '…'
+// (the rule refined follows), so Claude Code never cuts the limit alert's `claude --resume` with its own ellipsis
+function classicSegs(items, width) {
+  return items.map((it) => it.v.find((v) => dispWidth(v) <= width) || truncAnsi(it.v[it.v.length - 1], width));
+}
 function render(input, width, gitOverride) {
   const r = collectItems(input, width, gitOverride);
   if (isCollapsed()) return glyphsOut(collapsedSummary(r, width, true).join('\n'));
   const { items, level } = r;
-  if (!isRefined()) return wrapSegments(items.map((it) => it.v[0]), width);
+  if (!isRefined()) return wrapSegments(classicSegs(items, width), width);
   // the rule sets the bar apart from the transcript above it (and tints as a limit nears); its
   // "▾ ccrig" marks the section as one you can fold (ccrig collapse, or /ccrig:toggle in a session).
   // With the rule off, a tinted ▾ at the start of the first line keeps both cues.
@@ -5338,7 +5343,7 @@ if (!argv.includes('--config')) {
       // `lines`: the bar already laid out for this width (groups, compact forms, '…' cuts), so the band
       // matches the status line; `segments` stays for a mod older than `lines`. No rule: the band is
       // its own region above the prompt.
-      const lines = isCollapsed() ? segs : isRefined() ? layoutItems(r.items, w) : wrapSegments(segs, w).split('\n').filter(Boolean);
+      const lines = isCollapsed() ? segs : isRefined() ? layoutItems(r.items, w) : wrapSegments(classicSegs(r.items, w), w).split('\n').filter(Boolean);
       writeModMarker(input);
       writeOut(JSON.stringify({ v: VERSION, segments: segs, widths: segs.map(dispWidth), sep: dispWidth(SEP), lines, width: w, state: modState(input) }));
     } else writeOut(render(input, drawWidth()));

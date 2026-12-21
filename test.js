@@ -4849,6 +4849,26 @@ for (const style of ['refined', 'classic']) {
   });
 }
 
+// the classic look lays out every segment at its widest, so the limit alert ran past COLUMNS - 4 and
+// Claude Code cut `claude --resume` with its own ellipsis
+for (const [name, pct, want] of [['critical', 97, /claude --resume/], ['near the limit', 93, /claude --continue/]]) {
+  test(`REGRESSION: the classic ${name} alert fits COLUMNS - 4 and keeps its command`, () => {
+    const sb = sandbox();
+    const input = fullInput({ rate_limits: { five_hour: { used_percentage: 88, resets_at: R_NOW() + 5000 }, seven_day: { used_percentage: pct, resets_at: R_NOW() + 3 * 86400 } } });
+    for (const cols of ['40', '60', '68', '72']) {
+      const out = render(input, { env: R_ENV(sb, { CCRIG_STYLE: 'classic' }), cols }).out;
+      for (const line of out.split('\n')) assert.ok(cellsOf(line) <= Number(cols) - 4, `classic @${cols}: ${cellsOf(line)} cells in "${strip(line)}"`);
+      if (Number(cols) >= 60) assert.match(strip(out), want, `@${cols}: the alert still names its command`);
+    }
+  });
+}
+test('classic at 120 columns keeps its full-width output', () => {
+  const sb = sandbox();
+  const input = fullInput({ rate_limits: { five_hour: { used_percentage: 88, resets_at: R_NOW() + 5000 }, seven_day: { used_percentage: 97, resets_at: R_NOW() + 3 * 86400 } } });
+  const out = strip(render(input, { env: R_ENV(sb, { CCRIG_STYLE: 'classic' }), cols: '120' }).out);
+  assert.match(out, /limit imminent: resume ticket saved, pick up with claude --resume/);
+});
+
 test('REGRESSION: statusLine.padding narrows the bar by twice that much more', () => {
   const sb = sandbox();
   fs.writeFileSync(path.join(sb.cfg, 'settings.json'), JSON.stringify({ statusLine: { type: 'command', command: 'x', padding: 2 } }));
