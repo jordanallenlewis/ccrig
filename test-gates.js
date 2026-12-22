@@ -183,3 +183,47 @@ test('GATE: hooks/lib.ts COLOR matches statusline.js DEFAULTS.color', () => {
     assert.strictEqual(Number(v), DEFAULTS.color[k], 'COLOR.' + k + ' in hooks/lib.ts is ' + v + ', statusline.js has ' + DEFAULTS.color[k]);
   }
 });
+
+// ---- gate: every CHANGELOG version links to its compare view ----
+// GitHub renders `## [1.11.0]` as a link only when a `[1.11.0]: <url>` line exists, and `[Unreleased]`
+// must compare from the newest release or it lists shipped changes as unreleased. The link lines once
+// stopped at 1.6.1 for five releases; this keeps them complete and in order.
+const REPO_URL = 'https://github.com/jordanallenlewis/ccrig';
+// published to npm without a git tag, so there is no compare view to link: no link line, and the next
+// version compares from the nearest tagged one below it
+const UNTAGGED = ['1.2.0', '1.1.2', '1.1.1'];
+test('GATE: CHANGELOG.md links every version heading, and [Unreleased] compares from the newest release', () => {
+  const log = R('CHANGELOG.md');
+  const versions = [...log.matchAll(/^## \[(\d+\.\d+\.\d+)\]/gm)].map((m) => m[1]);
+  const links = Object.fromEntries([...log.matchAll(/^\[([^\]\n]+)\]: (\S+)$/gm)].map((m) => [m[1], m[2]]));
+  assert.ok(versions.length > 0, 'no version headings found in CHANGELOG.md');
+  assert.strictEqual(versions[0], JSON.parse(R('package.json')).version, 'the newest CHANGELOG heading must be the package version');
+  assert.strictEqual(links.Unreleased, `${REPO_URL}/compare/v${versions[0]}...HEAD`, '[Unreleased] must compare from v' + versions[0]);
+  const tagged = versions.filter((v) => !UNTAGGED.includes(v));
+  for (const v of UNTAGGED) assert.strictEqual(links[v], undefined, v + ' has no tag, so CHANGELOG.md must not link it');
+  tagged.forEach((v, i) => {
+    const want = i + 1 < tagged.length ? `${REPO_URL}/compare/v${tagged[i + 1]}...v${v}` : `${REPO_URL}/releases/tag/v${v}`;
+    assert.strictEqual(links[v], want, 'CHANGELOG.md needs the line [' + v + ']: ' + want);
+  });
+});
+
+// ---- gate: a release rolls the CHANGELOG links forward ----
+// .github/release.js turns [Unreleased] into the dated section; it must also move the [Unreleased] link to
+// the new tag and add the new version's compare line, or the gate above fails on the release commit.
+test('GATE: the release step rewrites the CHANGELOG heading and its link lines', () => {
+  const { rollChangelog } = require('./.github/release.js');
+  const before = [
+    '# Changelog', '', '## [Unreleased]', '', '- New thing.', '', '## [1.2.0] - 2026-01-02', '', '- Old thing.', '',
+    `[Unreleased]: ${REPO_URL}/compare/v1.2.0...HEAD`,
+    `[1.2.0]: ${REPO_URL}/compare/v1.1.0...v1.2.0`, '',
+  ].join('\n');
+  const after = rollChangelog(before, '1.2.0', '1.3.0', '2026-02-03');
+  assert.strictEqual(after, [
+    '# Changelog', '', '## [Unreleased]', '', '## [1.3.0] - 2026-02-03', '', '- New thing.', '', '## [1.2.0] - 2026-01-02', '', '- Old thing.', '',
+    `[Unreleased]: ${REPO_URL}/compare/v1.3.0...HEAD`,
+    `[1.3.0]: ${REPO_URL}/compare/v1.2.0...v1.3.0`,
+    `[1.2.0]: ${REPO_URL}/compare/v1.1.0...v1.2.0`, '',
+  ].join('\n'));
+  // no [Unreleased] link line to move: refuse rather than release with the links left behind
+  assert.strictEqual(rollChangelog(before.replace(/^\[Unreleased\]: .*\n/m, ''), '1.2.0', '1.3.0', '2026-02-03'), null);
+});
