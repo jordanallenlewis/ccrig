@@ -8,11 +8,26 @@
 // Preconditions it checks: on main, a clean tree, in step with origin/main, and something under
 // "## [Unreleased]" in CHANGELOG.md. It bumps statusline.js, package.json, the plugin manifest and the
 // marketplace pin together (a test fails the build when they disagree), turns [Unreleased] into the
-// dated version, runs the tests, commits, tags, and pushes the commit and tag in one atomic push.
+// dated version and moves the compare links at the end of the file, runs the tests, commits, tags,
+// and pushes the commit and tag in one atomic push.
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
+
+// The CHANGELOG rewrite for a release: the new dated heading under [Unreleased], the [Unreleased] link
+// moved to compare from the new tag, and the new version's compare line under it. Returns null when the
+// file has no [Unreleased] link line to move. test-gates.js checks it on a sample file.
+function rollChangelog(text, cur, next, today) {
+  const link = /^\[Unreleased\]: (\S+)\/compare\/v\d+\.\d+\.\d+\.\.\.HEAD$/m.exec(text);
+  if (!link || !text.includes('## [Unreleased]\n')) return null;
+  const repo = link[1];
+  return text
+    .replace('## [Unreleased]\n', `## [Unreleased]\n\n## [${next}] - ${today}\n`)
+    .replace(link[0], `[Unreleased]: ${repo}/compare/v${next}...HEAD\n[${next}]: ${repo}/compare/v${cur}...v${next}`);
+}
+// required by the tests: hand over the rewrite and stop before the release itself runs
+if (require.main !== module) { module.exports = { rollChangelog }; return; }
 
 const ROOT = path.resolve(__dirname, '..');
 const args = process.argv.slice(2);
@@ -49,15 +64,17 @@ if (tagged) die('tag v' + next + ' already exists');
 const changelog = read('CHANGELOG.md');
 const un = /## \[Unreleased\]\n([\s\S]*?)(?=\n## \[)/.exec(changelog);
 if (!un || !un[1].trim()) die('nothing under "## [Unreleased]" in CHANGELOG.md; describe the release there first');
+const today = new Date().toISOString().slice(0, 10);
+const rolled = rollChangelog(changelog, cur, next, today);
+if (!rolled) die('CHANGELOG.md has no "[Unreleased]: .../compare/vX.Y.Z...HEAD" link line to move');
 
 // ---- bump every version together ----
-const today = new Date().toISOString().slice(0, 10);
 const swap = (file, from, to) => { const s = read(file); if (!s.includes(from)) die(file + ': could not find ' + from); write(file, s.replace(from, to)); };
 swap('statusline.js', `const VERSION = '${cur}';`, `const VERSION = '${next}';`);
 swap('package.json', `"version": "${cur}"`, `"version": "${next}"`);
 swap('.claude-plugin/plugin.json', `"version": "${cur}"`, `"version": "${next}"`);
 swap('.claude-plugin/marketplace.json', `"ref": "v${cur}"`, `"ref": "v${next}"`);
-write('CHANGELOG.md', changelog.replace('## [Unreleased]\n', `## [Unreleased]\n\n## [${next}] - ${today}\n`));
+write('CHANGELOG.md', rolled);
 
 const notes = un[1].trim();
 const headline = (notes.match(/^- \*\*(.+?)\*\*/m) || [])[1] || (notes.match(/^- (.+)$/m) || [])[1] || 'release';

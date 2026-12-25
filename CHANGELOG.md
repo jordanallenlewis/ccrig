@@ -12,6 +12,7 @@ In-progress work lives under `[Unreleased]` until it's cut.
 ## [Unreleased]
 
 ### Fixed
+- The version headings in this changelog link to their changes again. The compare links at the end of the file stopped at 1.6.1, so `[Unreleased]` listed five releases of shipped changes as unreleased and the headings for 1.7.0 through 1.11.0 linked nowhere. The missing links are back, and 1.3.0 now compares from 1.1.0, since 1.1.1, 1.1.2 and 1.2.0 were never tagged and their links opened a missing page, and `npm run release` now moves the `[Unreleased]` link to the new tag and adds the new version's link in the same commit, so the next release does not leave them behind (#90).
 - `ccrig --demo` draws each width as the live bar draws it. The preview kept only `reserveCols` free, so each width ran 4 columns wider than the real status line (Claude Code cuts a line wider than the terminal minus four columns), and a line that looked fine in the preview was cut with `…` in Claude Code. The preview now keeps the same columns the live bar does (#89).
 - The classic look no longer lets the limit alert run past the terminal. Claude Code cuts any line wider than the terminal minus four columns with `…`, and the classic bar drew every segment at its widest, so on terminals up to 68 columns the alert lost its end, `claude --resume` or `claude --continue`, the command it exists to give. Classic now uses the same shorter forms as the refined look (`⚠ limit imminent · claude --resume`, then the head alone) when the full line does not fit, and cuts the last form with `…`. The Claude Code mod's band follows. At widths where the full line fits, nothing changes (#87).
 - The context meter keeps Claude Code's scale when it has to read the transcript. Since Claude Code 2.1.336 the context percentage is a share of the auto-compact window, not of the full context window, but the fallback (used when Claude Code sends no percentage, as early in a session or after a resume) divided by the full window, so on a 1M model it could read 30% where Claude Code would say 75%. The bar now remembers the window Claude Code's own figure implies (tokens times 100 over the percentage, once the percentage is 10 or more) in the session's usage samples, and the fallback divides by it; with none known it uses the full window as before. The README and `--doctor` now say what the meter measures (#83).
@@ -573,15 +574,19 @@ everything that touches your machine is opt-in, backed up, and reversible.
   (by AstroHan) noted the plan-usage numbers are already in the status line's stdin, which is
   what let this drop the API call the guide used.
 
-[Unreleased]: https://github.com/jordanallenlewis/ccrig/compare/v1.6.1...HEAD
+[Unreleased]: https://github.com/jordanallenlewis/ccrig/compare/v1.11.0...HEAD
+[1.11.0]: https://github.com/jordanallenlewis/ccrig/compare/v1.10.1...v1.11.0
+[1.10.1]: https://github.com/jordanallenlewis/ccrig/compare/v1.10.0...v1.10.1
+[1.10.0]: https://github.com/jordanallenlewis/ccrig/compare/v1.9.0...v1.10.0
+[1.9.0]: https://github.com/jordanallenlewis/ccrig/compare/v1.8.1...v1.9.0
+[1.8.1]: https://github.com/jordanallenlewis/ccrig/compare/v1.8.0...v1.8.1
+[1.8.0]: https://github.com/jordanallenlewis/ccrig/compare/v1.7.0...v1.8.0
+[1.7.0]: https://github.com/jordanallenlewis/ccrig/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/jordanallenlewis/ccrig/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/jordanallenlewis/ccrig/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/jordanallenlewis/ccrig/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/jordanallenlewis/ccrig/compare/v1.3.0...v1.4.0
-[1.3.0]: https://github.com/jordanallenlewis/ccrig/compare/v1.2.0...v1.3.0
-[1.2.0]: https://github.com/jordanallenlewis/ccrig/compare/v1.1.2...v1.2.0
-[1.1.2]: https://github.com/jordanallenlewis/ccrig/compare/v1.1.1...v1.1.2
-[1.1.1]: https://github.com/jordanallenlewis/ccrig/compare/v1.1.0...v1.1.1
+[1.3.0]: https://github.com/jordanallenlewis/ccrig/compare/v1.1.0...v1.3.0
 [1.1.0]: https://github.com/jordanallenlewis/ccrig/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/jordanallenlewis/ccrig/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/jordanallenlewis/ccrig/releases/tag/v1.0.0
